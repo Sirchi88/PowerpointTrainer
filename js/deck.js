@@ -57,17 +57,25 @@ SF.THEMES = { blueprint: 'Blueprint', tiefblau: 'Tiefblau' };
   }
   function pointsHTML(pts, startI, size) {
     return '<ul class="points ' + size + '">' + pts.map(function (p, j) {
-      return '<li' + r(startI + j, 'pt mark-' + p.mark) + '>' + markIcon(p.mark) + '<div><div class="pt-t">' + E(p.text) + '</div>' +
-        (p.sub ? '<div class="pt-s">' + E(p.sub) + '</div>' : '') + '</div></li>';
+      const txt = SF.sanitize(p.text), sub = SF.sanitize(p.sub);
+      return '<li' + r(startI + j, 'pt mark-' + p.mark) + '>' + markIcon(p.mark) + '<div>' +
+        (p.title && p.title.trim() ? '<div class="pt-h">' + E(p.title) + '</div>' : '') +
+        (SF.plain(txt).trim() ? '<div class="pt-t">' + txt + '</div>' : '') +
+        (SF.plain(sub).trim() ? '<div class="pt-s">' + sub + '</div>' : '') + '</div></li>';
     }).join('') + '</ul>';
   }
   function sizeClass(pts, avail) {
-    const chars = pts.reduce(function (a, p) { return a + p.text.length + p.sub.length * 0.6 + 40; }, 0) / (avail || 1);
+    const chars = pts.reduce(function (a, p) { return a + SF.plain(p.text).length + SF.plain(p.sub).length * 0.6 + (p.title ? p.title.length + 30 : 0) + 40; }, 0) / (avail || 1);
     return chars > 520 ? 'xs' : chars > 360 ? 'sm' : chars > 220 ? 'md' : 'lg';
   }
   function callout(txt, i) {
     if (!txt || !txt.trim()) return '';
     return '<div' + r(i, 'callout') + '>' + SF.icon('chat', 'cico') + '<div>' + E(txt).replace(/\n/g, '<br>') + '</div></div>';
+  }
+  function calloutHTML(html, i) {
+    const c = SF.sanitize(html);
+    if (!SF.plain(c).trim()) return '';
+    return '<div' + r(i, 'callout') + '>' + SF.icon('chat', 'cico') + '<div>' + c + '</div></div>';
   }
   function people(n, i) {
     let h = '<div class="people">';
@@ -89,7 +97,9 @@ SF.THEMES = { blueprint: 'Blueprint', tiefblau: 'Tiefblau' };
       (sf.xmas ? '<div' + r(4, 'xmas-tag') + '>' + SF.icon('tree', 'xt') + 'Weihnachts-Shopfloor</div>' : '') +
       '</div>' +
       '<div class="title-art">' + (sf.xmas ? SF.icon('star', 'art') : SF.icon('cabinet', 'art')) + SF.icon(sf.xmas ? 'tree' : 'bolt', 'art2') + '</div>' +
-      (st.presenter ? '<div' + r(5, 'presenter') + '><b>' + E(st.presenter) + '</b>' + E([st.role, st.dept].filter(Boolean).join(' · ')) + '</div>' : '');
+      (st.presenter || st.photo ? '<div' + r(5, 'presenter' + (st.photo ? ' with-photo' : '')) + '>' +
+        (st.photo ? '<div class="pphoto"><svg class="pring" viewBox="0 0 200 200"><circle pathLength="1" cx="100" cy="100" r="96"/></svg><img src="' + st.photo + '" alt=""></div>' : '') +
+        '<div><b>' + E(st.presenter || '') + '</b>' + E([st.role, st.dept].filter(Boolean).join(' · ')) + '</div></div>' : '');
   };
 
   R.agenda = function (sl) {
@@ -178,7 +188,7 @@ SF.THEMES = { blueprint: 'Blueprint', tiefblau: 'Tiefblau' };
   };
 
   R.page = function (sl) {
-    const p = sl.page, L = SF.pageLayout(p), hasCall = p.callout && p.callout.trim();
+    const p = sl.page, L = SF.pageLayout(p), hasCall = SF.plain(p.callout).trim();
     const H = hasCall ? 600 : 740;
     let h = head(sl, p.heading);
     if (L.kind === 'text') {
@@ -198,7 +208,7 @@ SF.THEMES = { blueprint: 'Blueprint', tiefblau: 'Tiefblau' };
       h += '<div class="body split">' + pointsHTML(L.pts, 0, sizeClass(L.pts, 0.75)) + '<div class="imgcol stack">' +
         p.images.map(function (im, j) { return SF.shotHTML(im, 900, bh, L.pts.length + j, 0.9 + j * 0.3); }).join('') + '</div></div>';
     }
-    return h + callout(p.callout, 9);
+    return h + calloutHTML(p.callout, 9);
   };
 
   R.end = function (sl, st) {
@@ -229,6 +239,7 @@ SF.THEMES = { blueprint: 'Blueprint', tiefblau: 'Tiefblau' };
     this.cur = -1;
     const stage = document.createElement('div');
     stage.className = 'stage th-' + (sf.theme || 'blueprint') + (sf.xmas ? ' xmas' : '') + (opts.static ? ' static' : '');
+    if (+opts.auto > 0) stage.style.setProperty('--autodur', Math.max(0.6, +opts.auto - 0.4) + 's');
     stage.innerHTML = '<div class="bgfx"><div class="blob a"></div><div class="blob b"></div><div class="corner tl"></div><div class="corner tr"></div><div class="corner bl"></div><div class="corner br"></div><div class="sheet"></div></div>' +
       (sf.xmas ? '<canvas class="snow" width="1920" height="1080"></canvas><div class="lights">' + lightsSvg() + '</div>' : '') +
       '<div class="logo"><img src="' + SF.LOGO + '" alt="GROB"></div>' +
@@ -271,11 +282,17 @@ SF.THEMES = { blueprint: 'Blueprint', tiefblau: 'Tiefblau' };
     sc.classList.remove('run', 'rev'); void sc.offsetWidth;
     if (prev && !instant) { sc.classList.add('run'); if (back) sc.classList.add('rev'); }
     if (!this.opts.static) next.querySelectorAll('[data-count]').forEach(countUp);
+    clearTimeout(this._auto);
+    const auto = +this.opts.auto || 0, self = this;
+    if (!this.opts.static && auto > 0 && !back && !instant && next.dataset.type === 'section' && n < this.els.length - 1) {
+      this._auto = setTimeout(function () { if (self.cur === n) self.go(n + 1); }, auto * 1000);
+    }
     this.cur = n;
     this.stage.querySelector('.progress').style.width = ((n + 1) / this.els.length * 100) + '%';
     this.stage.querySelector('.fpage').textContent = (n + 1) + ' / ' + this.els.length;
     this.stage.querySelector('.sheet').textContent = 'BLATT ' + String(n + 1).padStart(2, '0') + ' / ' + String(this.els.length).padStart(2, '0');
   };
+  SF.Deck.prototype.destroy = function () { clearTimeout(this._auto); this.els.forEach(function (e) { clearTimeout(e._lt); }); };
   SF.Deck.prototype.next = function () { this.go(this.cur + 1); };
   SF.Deck.prototype.prev = function () { this.go(this.cur - 1); };
 

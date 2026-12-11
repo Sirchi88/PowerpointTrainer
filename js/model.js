@@ -26,8 +26,88 @@ SF.fmtLong = function (s) {
 };
 
 /* ---------- Vorlagen ---------- */
-SF.newPage = function () { return { id: SF.uid(), heading: '', points: [], images: [], callout: '' }; };
-SF.newPoint = function (text, sub, mark) { return { id: SF.uid(), text: text || '', sub: sub || '', mark: mark || 'none' }; };
+SF.newPage = function () { return { id: SF.uid(), heading: '', points: [], images: [], callout: '', calloutFmt: 1 }; };
+/* Punkte: text/sub sind (bereinigtes) HTML mit fett/unterstrichen/kursiv/Farbe, title ist reiner Text. */
+SF.newPoint = function (text, sub, mark, title) { return { id: SF.uid(), title: title || '', text: SF.esc(text || ''), sub: SF.esc(sub || ''), mark: mark || 'none', fmt: 1 }; };
+
+/* ---------- Text-Formatierung ---------- */
+SF.TEXT_COLORS = { red: '#ff5a6a', yellow: '#ffc65c', green: '#4fd99a', blue: '#5cc8ff' };
+SF.nearestColor = function (c) {
+  if (!c) return null;
+  const m = String(c).match(/\d+/g); let r, g, b;
+  if (String(c)[0] === '#') { const hx = c.length === 4 ? c.slice(1).split('').map(function (x) { return x + x; }).join('') : c.slice(1, 7); r = parseInt(hx.slice(0, 2), 16); g = parseInt(hx.slice(2, 4), 16); b = parseInt(hx.slice(4, 6), 16); }
+  else if (m && m.length >= 3) { r = +m[0]; g = +m[1]; b = +m[2]; } else return null;
+  let best = null, bd = 1e9;
+  Object.keys(SF.TEXT_COLORS).forEach(function (k) {
+    const hx = SF.TEXT_COLORS[k].slice(1), d = Math.pow(parseInt(hx.slice(0, 2), 16) - r, 2) + Math.pow(parseInt(hx.slice(2, 4), 16) - g, 2) + Math.pow(parseInt(hx.slice(4, 6), 16) - b, 2);
+    if (d < bd) { bd = d; best = k; }
+  });
+  return best;
+};
+/* Nur fett, unterstrichen, kursiv, Farbe und Zeilenumbruch zulassen. */
+SF.sanitize = function (html) {
+  if (!html) return '';
+  const t = document.createElement('template'); t.innerHTML = String(html);
+  function walk(node) {
+    let out = '';
+    node.childNodes.forEach(function (n) {
+      if (n.nodeType === 3) { out += SF.esc(n.nodeValue); return; }
+      if (n.nodeType !== 1) return;
+      const tag = n.tagName.toLowerCase(), inner = walk(n);
+      if (tag === 'br') { out += '<br>'; return; }
+      if (tag === 'div' || tag === 'p') { out += (out && !/<br>$/.test(out) ? '<br>' : '') + inner; return; }
+      let wrapped = inner;
+      const st = n.getAttribute('style') || '';
+      const col = n.getAttribute('data-c') || (n.className && String(n.className).match(/c-(\w+)/) || [])[1] || SF.nearestColor(n.getAttribute('color') || (st.match(/(?:^|;)\s*color:\s*([^;]+)/) || [])[1]);
+      if (col && SF.TEXT_COLORS[col] && wrapped) wrapped = '<span class="c-' + col + '">' + wrapped + '</span>';
+      if ((tag === 'b' || tag === 'strong' || /font-weight:\s*(bold|[6-9]00)/.test(st)) && wrapped) wrapped = '<b>' + wrapped + '</b>';
+      if ((tag === 'u' || /text-decoration[^;]*underline/.test(st)) && wrapped) wrapped = '<u>' + wrapped + '</u>';
+      if ((tag === 'i' || tag === 'em' || /font-style:\s*italic/.test(st)) && wrapped) wrapped = '<i>' + wrapped + '</i>';
+      out += wrapped;
+    });
+    return out;
+  }
+  return walk(t.content).replace(/(<br>)+$/, '');
+};
+SF.plain = function (html) { const t = document.createElement('template'); t.innerHTML = String(html || '').replace(/<br>/g, '\n'); return t.content.textContent || ''; };
+/* HTML -> Textläufe (für PowerPoint) */
+SF.runs = function (html) {
+  const t = document.createElement('template'); t.innerHTML = SF.sanitize(html);
+  const out = [];
+  (function walk(node, f) {
+    node.childNodes.forEach(function (n) {
+      if (n.nodeType === 3) { if (n.nodeValue) out.push({ text: n.nodeValue, b: f.b, u: f.u, i: f.i, c: f.c }); return; }
+      if (n.nodeType !== 1) return;
+      const tag = n.tagName.toLowerCase();
+      if (tag === 'br') { out.push({ br: true }); return; }
+      const g = Object.assign({}, f);
+      if (tag === 'b') g.b = true; if (tag === 'u') g.u = true; if (tag === 'i') g.i = true;
+      const m = String(n.className || '').match(/c-(\w+)/); if (m) g.c = m[1];
+      walk(n, g);
+    });
+  })(t.content, {});
+  return out;
+};
+
+/* Ältere Daten (reiner Text) auf das neue Format bringen. */
+SF.migrate = function (app) {
+  const fixSf = function (sf) {
+    (sf.sections || []).forEach(function (s) {
+      (s.pages || []).forEach(function (p) {
+        (p.points || []).forEach(function (pt) {
+          if (!pt.fmt) { pt.text = SF.esc(pt.text || ''); pt.sub = SF.esc(pt.sub || ''); pt.fmt = 1; }
+          if (pt.title == null) pt.title = '';
+        });
+        if (!p.calloutFmt) { p.callout = SF.esc(p.callout || '').replace(/\n/g, '<br>'); p.calloutFmt = 1; }
+      });
+    });
+  };
+  (app.shopfloors || []).forEach(fixSf);
+  (app.templates || []).forEach(function (t) { fixSf(t.sf); });
+  if (!app.templates) app.templates = [];
+  app.settings = Object.assign(SF.defaultSettings(), app.settings || {});
+  return app;
+};
 
 SF.SECTION_TEMPLATES = {
   einleitung:   { kind: 'standard', title: 'Einleitung Shopfloor', icon: 'flag' },
@@ -73,7 +153,12 @@ SF.copyShopfloor = function (src, withImages) {
   c.date = SF.nextFriday(SF.addDays(src.date, 1));
   c.sections.forEach(function (s) {
     s.id = SF.uid();
-    s.pages.forEach(function (p) { p.id = SF.uid(); if (!withImages) p.images = []; });
+    s.pages.forEach(function (p) {
+      p.id = SF.uid();
+      p.points.forEach(function (pt) { pt.id = SF.uid(); });
+      if (!withImages) p.images = [];
+      p.images.forEach(function (im) { im.id = SF.uid(); im.stale = true; });
+    });
     if (s.kind === 'verbesserung') s.data = { problem: '', loesung: '', von: '', before: null, after: null };
   });
   return c;
@@ -81,7 +166,7 @@ SF.copyShopfloor = function (src, withImages) {
 SF.addDays = function (s, n) { const d = new Date(s + 'T12:00:00'); d.setDate(d.getDate() + n); return SF.ymd(d); };
 
 SF.defaultSettings = function () {
-  return { presenter: '', role: 'Meister', dept: 'Elektromontage', defaultTheme: 'blueprint', endTitle: 'Danke für eure Aufmerksamkeit', endSub: 'Noch Fragen, Wünsche, Anregungen?' };
+  return { presenter: '', role: 'Meister', dept: 'Elektromontage', defaultTheme: 'blueprint', endTitle: 'Danke für eure Aufmerksamkeit', endSub: 'Noch Fragen, Wünsche, Anregungen?', autoAdvance: 2, photo: null };
 };
 
 /* ---------- Speicher (IndexedDB) ---------- */
@@ -135,6 +220,8 @@ SF.checks = function (sf) {
     if (s.kind === 'auslastung' && s.data.weeks.length === 0 && !s.pages.some(function (p) { return p.images.length; })) out.push({ sec: s.id, text: 'Auslastung: keine Wochenwerte und kein Screenshot.' });
     if (s.tpl === 'organisation' && !JSON.stringify(s.pages).toLowerCase().includes('sicherheit')) out.push({ sec: s.id, text: 'Arbeitssicherheit noch nicht erwähnt.' });
   });
+  const stale = SF.imageSlots(sf).filter(function (x) { return x.img && x.img.stale; }).length;
+  if (stale) out.unshift({ sec: null, stale: true, text: stale + ' Screenshot' + (stale > 1 ? 's sind' : ' ist') + ' noch von der Vorwoche → „⟳ Screenshots“' });
   return out;
 };
 
@@ -154,7 +241,8 @@ SF.autoSummary = function (d) {
 };
 
 /* ---------- Inhalt prüfen ---------- */
-SF.pageHasContent = function (p) { return !!(p.heading.trim() || p.callout.trim() || p.images.length || p.points.some(function (x) { return x.text.trim(); })); };
+SF.pointHas = function (x) { return !!((x.title || '').trim() || SF.plain(x.text).trim()); };
+SF.pageHasContent = function (p) { return !!(p.heading.trim() || SF.plain(p.callout).trim() || p.images.length || p.points.some(SF.pointHas)); };
 SF.sectionHasContent = function (s) {
   if (s.pages.some(SF.pageHasContent)) return true;
   if (s.kind === 'auslastung') return s.data.weeks.length > 0;
@@ -188,11 +276,47 @@ SF.buildSlides = function (sf, settings) {
 
 /* Layout einer Inhaltsfolie bestimmen. */
 SF.pageLayout = function (p) {
-  const pts = p.points.filter(function (x) { return x.text.trim(); });
+  const pts = p.points.filter(SF.pointHas);
   const n = p.images.length;
   if (!n) return { kind: 'text', pts: pts };
   if (!pts.length && n === 1) return { kind: 'image', pts: pts };
   if (!pts.length && n >= 2) return { kind: 'images', pts: pts };
   if (n === 1) return { kind: 'split', pts: pts };
   return { kind: 'splitmulti', pts: pts };
+};
+
+/* ---------- Screenshot-Plätze (für „Screenshots aktualisieren“) ---------- */
+SF.imageSlots = function (sf) {
+  const out = [];
+  sf.sections.filter(function (s) { return s.enabled; }).forEach(function (s, si) {
+    const nr = String(si + 1).padStart(2, '0');
+    s.pages.forEach(function (p, pi) {
+      p.images.forEach(function (im, ii) {
+        out.push({ img: im, sec: s, label: nr + ' ' + s.title, sub: (p.heading || 'Folie ' + (pi + 1)) + (p.images.length > 1 ? ' · Bild ' + (ii + 1) : ''), set: function (n) { p.images[ii] = n; } });
+      });
+    });
+  });
+  return out;
+};
+
+/* Neues Bild in einen bestehenden Platz: gleicher Zuschnitt, gleiche Markierungen. */
+SF.replaceImage = function (old, blob) {
+  return SF.imageFromBlob(blob).then(function (fresh) {
+    const keep = { id: old.id, shapes: SF.clone(old.shapes || []), caption: old.caption || '', crop: old.crop || null, stale: false };
+    if (!old.crop) return Object.assign(fresh, keep);
+    return SF.loadImage(fresh.src).then(function (im) {
+      const c = old.crop, sx = Math.round(c.x * fresh.w), sy = Math.round(c.y * fresh.h), sw = Math.max(1, Math.round(c.w * fresh.w)), sh = Math.max(1, Math.round(c.h * fresh.h));
+      const cv = document.createElement('canvas'); cv.width = sw; cv.height = sh;
+      cv.getContext('2d').drawImage(im, sx, sy, sw, sh, 0, 0, sw, sh);
+      let src = cv.toDataURL('image/png'); if (src.length > 1600000) src = cv.toDataURL('image/jpeg', 0.9);
+      return Object.assign(fresh, keep, { src: src, w: sw, h: sh });
+    });
+  });
+};
+
+/* ---------- Vorlagen ---------- */
+SF.makeTemplate = function (sf, name) {
+  const t = SF.clone(sf);
+  t.sections.forEach(function (s) { s.pages.forEach(function (p) { p.images.forEach(function (im) { im.stale = true; }); }); });
+  return { id: SF.uid(), name: name, created: Date.now(), sf: t };
 };

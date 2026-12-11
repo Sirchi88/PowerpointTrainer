@@ -9,17 +9,24 @@ Web-App für den wöchentlichen Shopfloor: Inhalte eingeben, Screenshots einfüg
 
 ## Ablauf jeden Freitag
 
-1. **+ Neuer Shopfloor** → „Vorwoche übernehmen“ (Datum ist automatisch der nächste Freitag, frei änderbar).
-2. Links einen Themenblock wählen, rechts Punkte eintippen (Enter = nächster Punkt).
+1. **+ Neuer Shopfloor** → „Vorwoche übernehmen“ oder eine **Vorlage** (Datum ist automatisch der nächste Freitag, frei änderbar).
+2. **⟳ Screenshots:** alle neuen Screenshots auf einmal hineinziehen. Sie landen der Reihe nach auf den Plätzen der Vorwoche, mit gleichem Zuschnitt und gleichen Markierungen. Einzelne Bilder lassen sich mit „↻ Ersetzen“ austauschen.
+3. Links einen Themenblock wählen, rechts Punkte eintippen (Enter = nächster Punkt).
+   - Optionale **Überschrift** pro Punkt (z. B. „Mehrarbeit“) steht markant über dem Text.
+   - Formatieren: **fett** (Strg+B), unterstrichen (Strg+U), kursiv, Farbe rot/gelb/grün/blau über die kleine Leiste am Feld.
    - Markierung pro Punkt: → normal · ! Achtung · ✓ erledigt · i Info
    - Screenshot: Folie anklicken und **Strg+V**, oder Datei hineinziehen.
    - **✎ Markieren:** Rahmen, Kreis, Pfeil, Textmarker, Text, Zuschneiden.
    - **Kommentar auf der Folie** erscheint als Hinweis-Kasten.
-3. Auslastung: Wochenwerte eintragen (Schnell-Eingabe „78 85 92 …“) → animiertes Diagramm, „Kommentar vorschlagen“ formuliert den Text.
-4. Personalstatus: Gruppen + Anzahl → animierte Kennzahlen.
-5. **▶ Präsentieren** (→/Leertaste/Klick weiter, ← zurück, Esc beenden) oder **⬇ PowerPoint**.
+4. Auslastung: Wochenwerte eintragen (Schnell-Eingabe „78 85 92 …“) → animiertes Diagramm, „Kommentar vorschlagen“ formuliert den Text.
+5. Personalstatus: Gruppen + Anzahl → animierte Kennzahlen.
+6. **▶ Präsentieren** (→/Leertaste/Klick weiter, ← zurück, Esc beenden) oder **⬇ PowerPoint**.
 
 Stil (Blueprint / Tiefblau) und **❄ Weihnachtsmodus** sind pro Shopfloor wählbar.
+
+**Vorlagen:** Unter *Sichern / Archiv* → „Als Vorlage speichern“ (z. B. „Produktionssitzung“).
+**Einstellungen:** Foto für die Titelfolie (rund zuschneiden), Kapitel-Intros automatisch weiterblättern (Standard 2 s, gilt auch in der PowerPoint).
+**Handy:** Die App funktioniert auch am Smartphone. Oben wählt man den Themenblock, darunter wird bearbeitet, die Vorschau folgt darunter.
 
 ## Daten
 
