@@ -1,0 +1,53 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Shopfloor Studio</title>
+<link rel="icon" href="assets/grob-logo.png">
+<link rel="stylesheet" href="css/app.css">
+<link rel="stylesheet" href="css/deck.css">
+</head>
+<body>
+<header class="top">
+  <div class="brand"><img src="assets/grob-logo.png" alt="GROB"><span>Shopfloor <b>Studio</b></span></div>
+  <div class="sfpick"><span class="fl">Shopfloor</span><select id="sfSelect" title="Shopfloor wechseln"></select></div>
+  <button id="btnNew" class="ghost">+ Neuer Shopfloor</button>
+  <span class="grow"></span>
+  <span id="saved" class="saved"></span>
+  <button id="btnBackup" class="ghost">Sichern / Archiv</button>
+  <button id="btnSettings" class="ghost">⚙ Einstellungen</button>
+  <button id="btnPptx">⬇ PowerPoint</button>
+  <button id="btnPresent" class="primary">▶ Präsentieren</button>
+</header>
+
+<main class="layout">
+  <aside id="sidebar" class="sidebar"></aside>
+  <section id="editor" class="editor"></section>
+  <aside class="preview">
+    <div class="pv-head">
+      <span class="fl">Live-Vorschau</span>
+      <span id="pvInfo" class="pv-info"></span>
+      <span class="grow"></span>
+      <button id="pvPrev" class="ib" title="Vorherige Folie">◀</button>
+      <button id="pvNext" class="ib" title="Nächste Folie">▶</button>
+    </div>
+    <div id="previewHost" class="pv-host"></div>
+    <button id="btnPresentHere" class="ghost wide">▶ Ab dieser Folie präsentieren</button>
+    <div class="pv-help">
+      <b>Beim Präsentieren:</b> → / Leertaste / Klick = weiter · ← / Rechtsklick = zurück · Esc = beenden
+    </div>
+  </aside>
+</main>
+
+<script src="vendor/jszip.min.js"></script>
+<script src="vendor/pptxgen.bundle.js"></script>
+<script src="js/logo.js"></script>
+<script src="js/icons.js"></script>
+<script src="js/model.js"></script>
+<script src="js/deck.js"></script>
+<script src="js/annotate.js"></script>
+<script src="js/export-pptx.js"></script>
+<script src="js/editor.js"></script>
+</body>
+</html>
