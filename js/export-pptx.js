@@ -118,32 +118,63 @@ window.SF = window.SF || {};
     T(s, upper(P, sec.title), tsz, { x: 276, y: sub ? top + 6 : top + 18, w: 1200, h: 56, color: P.fg, bold: !P.upper, valign: 'middle', extra: { objectName: '!!htitle', charSpacing: P.upper ? 2 : 0 } });
     if (sub) T(s, sub, 26, { x: 276, y: top + 62, w: 1200, h: 36, color: P.muted });
   }
-  function callout(s, P, ctx, txt) {
+  /* formatierter Text (HTML) -> PptxGenJS-Textläufe */
+  function htmlRuns(html, base, P) {
+    const out = [];
+    const rs = SF.runs(html);
+    rs.forEach(function (r, i) {
+      if (r.br) { if (out.length) out[out.length - 1].options.breakLine = true; else out.push({ text: '', options: Object.assign({}, base, { breakLine: true }) }); return; }
+      const o = Object.assign({}, base);
+      if (r.b) o.bold = true;
+      if (r.u) o.underline = { style: 'sng' };
+      if (r.i) o.italic = true;
+      if (r.c) o.color = SF.TEXT_COLORS[r.c].slice(1).toUpperCase();
+      out.push({ text: r.text, options: o });
+    });
+    return out;
+  }
+  function callout(s, P, ctx, txt, isHtml) {
+    if (isHtml) {
+      const plain = SF.plain(txt);
+      if (!plain.trim()) return;
+      const lines = approxLines(plain, 28, 1600), h = 44 + lines * 38;
+      box(s, P, { x: 110, y: 980 - h, w: 1700, h: h, fill: P.bg, fillT: 12, line: P.acc, lw: 1, round: true });
+      s.addImage({ data: ctx.icons.chat, x: X(140), y: X(980 - h + 22), w: X(40), h: X(40) });
+      s.addText(htmlRuns(txt, { fontSize: PT(28), color: P.fg, fontFace: FONT }, P), { x: X(202), y: X(980 - h + 22), w: X(1580), h: X(h - 40), margin: 0, valign: 'top' });
+      return;
+    }
     if (!txt || !txt.trim()) return;
     const lines = approxLines(txt, 28, 1600), h = 44 + lines * 38;
     box(s, P, { x: 110, y: 980 - h, w: 1700, h: h, fill: P.bg, fillT: 12, line: P.acc, lw: 1, round: true });
     s.addImage({ data: ctx.icons.chat, x: X(140), y: X(980 - h + 22), w: X(40), h: X(40) });
     T(s, txt, 28, { x: 202, y: 980 - h + 22, w: 1580, h: h - 40, color: P.fg });
   }
+  function ptHeight(p, z, w) {
+    const ttl = (p.title || '').trim(), txt = SF.plain(p.text).trim(), sub = SF.plain(p.sub).trim();
+    return z[2] * 2 + (ttl ? approxLines(ttl, z[0] * 0.78, w - 110) * z[0] * 0.78 * 1.3 : 0) + (txt ? approxLines(txt, z[0], w - 110) * z[0] * 1.3 : 0) + (sub ? approxLines(sub, z[1], w - 110) * z[1] * 1.35 + 6 : 0);
+  }
   function pointsBlock(s, P, ctx, pts, x, y, w, maxH) {
     const sizes = [[36, 24, 22], [31, 22, 18], [27, 20, 14], [23, 18, 10]];
     let chosen = sizes[3];
     for (let i = 0; i < sizes.length; i++) {
       const z = sizes[i]; let tot = 0;
-      pts.forEach(function (p) { tot += z[2] * 2 + approxLines(p.text, z[0], w - 110) * z[0] * 1.3 + (p.sub ? approxLines(p.sub, z[1], w - 110) * z[1] * 1.35 + 6 : 0) + 18; });
+      pts.forEach(function (p) { tot += ptHeight(p, z, w) + 18; });
       if (tot <= maxH) { chosen = z; break; }
     }
     let cy = y;
     pts.forEach(function (p, j) {
       const z = chosen;
-      const h = z[2] * 2 + approxLines(p.text, z[0], w - 110) * z[0] * 1.3 + (p.sub ? approxLines(p.sub, z[1], w - 110) * z[1] * 1.35 + 6 : 0);
+      const h = ptHeight(p, z, w);
       const col = p.mark === 'warn' ? P.warn : p.mark === 'ok' ? P.ok : P.acc;
       box(s, P, { x: x, y: cy, w: w, h: h, round: true });
       s.addShape('rect', { x: X(x), y: X(cy), w: X(5), h: X(h), fill: { color: col }, line: { type: 'none' } });
       const glyph = p.mark === 'warn' ? '!' : p.mark === 'ok' ? '✓' : p.mark === 'info' ? 'i' : '→';
       T(s, glyph, z[0] * 1.05, { x: x + 22, y: cy + z[2] - 2, w: 50, h: z[0] * 1.3, color: col, bold: true, font: p.mark === 'none' ? FONT : FONT });
-      const runs = [{ text: p.text, options: { fontSize: PT(z[0]), color: P.fg, breakLine: !!p.sub } }];
-      if (p.sub) runs.push({ text: p.sub, options: { fontSize: PT(z[1]), color: P.muted } });
+      const runs = [];
+      const ttl = (p.title || '').trim(), txt = SF.plain(p.text).trim(), sub = SF.plain(p.sub).trim();
+      if (ttl) runs.push({ text: P.upper ? ttl.toUpperCase() : ttl, options: { fontSize: PT(z[0] * 0.78), color: P.acc, bold: true, charSpacing: P.upper ? 1.5 : 0, breakLine: !!(txt || sub) } });
+      if (txt) { const tr = htmlRuns(p.text, { fontSize: PT(z[0]), color: P.fg }, P); if (sub && tr.length) tr[tr.length - 1].options.breakLine = true; Array.prototype.push.apply(runs, tr); }
+      if (sub) Array.prototype.push.apply(runs, htmlRuns(p.sub, { fontSize: PT(z[1]), color: P.muted }, P));
       s.addText(runs, { x: X(x + 80), y: X(cy + z[2]), w: X(w - 110), h: X(h - z[2] * 2), fontFace: FONT, valign: 'top', margin: 0, lineSpacingMultiple: 1.05 });
       cy += h + 18;
     });
@@ -161,9 +192,15 @@ window.SF = window.SF || {};
     T(s, SF.fmtLong(sf.date), 40, { x: 120, y: 576, w: 1100, h: 56, color: P.muted });
     if (sf.xmas) { box(s, P, { x: 120, y: 670, w: 470, h: 66, fill: P.acc, noline: true, round: true }); T(s, '✦  Weihnachts-Shopfloor', 30, { x: 146, y: 670, w: 440, h: 66, color: P.onacc, bold: true, valign: 'middle' }); }
     s.addImage({ data: ctx.icons[sf.xmas ? 'star' : 'cabinet'], x: X(1220), y: X(240), w: X(560), h: X(560), objectName: '!!hico' });
-    if (st.presenter) {
-      T(s, st.presenter, 32, { x: 120, y: 868, w: 1000, h: 44, color: P.fg, bold: true });
-      T(s, [st.role, st.dept].filter(Boolean).join(' · '), 26, { x: 120, y: 914, w: 1000, h: 40, color: P.muted });
+    let tx = 120;
+    if (st.photo) {
+      s.addShape('ellipse', { x: X(120), y: X(834), w: X(150), h: X(150), fill: { color: 'FFFFFF', transparency: 100 }, line: { color: P.acc, width: 1.5 } });
+      s.addImage({ data: st.photo, x: X(130), y: X(844), w: X(130), h: X(130), rounding: true });
+      tx = 300;
+    }
+    if (st.presenter || st.photo) {
+      T(s, st.presenter || '', 32, { x: tx, y: 868, w: 1000, h: 44, color: P.fg, bold: true });
+      T(s, [st.role, st.dept].filter(Boolean).join(' · '), 26, { x: tx, y: 914, w: 1000, h: 40, color: P.muted });
     }
   };
   R.agenda = function (s, sl, sf, P, ctx) {
@@ -275,7 +312,7 @@ window.SF = window.SF || {};
     }
   };
   R.page = function (s, sl, sf, P, ctx) {
-    const p = sl.page, L = SF.pageLayout(p), hasCall = p.callout && p.callout.trim();
+    const p = sl.page, L = SF.pageLayout(p), hasCall = SF.plain(p.callout).trim();
     const top = 200, H = hasCall ? 600 : 740;
     head(s, sl, P, ctx, p.heading);
     if (L.kind === 'text') {
@@ -295,7 +332,7 @@ window.SF = window.SF || {};
       const n = p.images.length, bh = (H - (n - 1) * 24) / n;
       p.images.forEach(function (im, j) { image(s, P, im, 1810 - 900, top + j * (bh + 24), 900, bh, true); });
     }
-    callout(s, P, ctx, p.callout);
+    callout(s, P, ctx, p.callout, true);
   };
   R.end = function (s, sl, sf, P, ctx) {
     const st = ctx.st, xm = sf.xmas;
@@ -306,15 +343,18 @@ window.SF = window.SF || {};
 
   /* ---------- Morph-Übergänge in die Datei schreiben ---------- */
   const MORPH = '<mc:AlternateContent xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"><mc:Choice xmlns:p159="http://schemas.microsoft.com/office/powerpoint/2015/09/main" Requires="p159"><p:transition xmlns:p14="http://schemas.microsoft.com/office/powerpoint/2010/main" spd="slow" p14:dur="1000"><p159:morph option="byObject"/></p:transition></mc:Choice><mc:Fallback><p:transition spd="slow"><p:fade/></p:transition></mc:Fallback></mc:AlternateContent>';
-  function addTransitions(buf) {
+  function addTransitions(buf, adv) {
+    adv = adv || {};
     return JSZip.loadAsync(buf).then(function (z) {
       const files = Object.keys(z.files).filter(function (f) { return /^ppt\/slides\/slide\d+\.xml$/.test(f); });
       return Promise.all(files.map(function (f) {
         return z.file(f).async('string').then(function (xml) {
           if (xml.indexOf('<p:transition') >= 0) return;
-          let out;
-          if (xml.indexOf('</p:clrMapOvr>') >= 0) out = xml.replace('</p:clrMapOvr>', '</p:clrMapOvr>' + MORPH);
-          else out = xml.replace('</p:cSld>', '</p:cSld>' + MORPH);
+          let out, tr = MORPH;
+          const n = +f.match(/slide(\d+)\.xml/)[1];
+          if (adv[n]) tr = tr.split('<p:transition ').join('<p:transition advTm="' + adv[n] + '" ');
+          if (xml.indexOf('</p:clrMapOvr>') >= 0) out = xml.replace('</p:clrMapOvr>', '</p:clrMapOvr>' + tr);
+          else out = xml.replace('</p:cSld>', '</p:cSld>' + tr);
           z.file(f, out);
         });
       })).then(function () { return z.generateAsync({ type: 'blob', mimeType: 'application/vnd.openxmlformats-officedocument.presentationml.presentation', compression: 'DEFLATE' }); });
@@ -340,9 +380,14 @@ window.SF = window.SF || {};
         const s = pptx.addSlide({ masterName: 'SHOPFLOOR' });
         frame(s, sl, sf, P, ctx);
         R[sl.type](s, sl, sf, P, ctx);
-        if (sl.type === 'page' && sl.page.callout) s.addNotes(sl.page.callout);
+        if (sl.type === 'page' && SF.plain(sl.page.callout).trim()) s.addNotes(SF.plain(sl.page.callout));
       });
       return pptx.write({ outputType: 'arraybuffer' });
-    }).then(addTransitions);
+    }).then(function (buf) {
+      const adv = {};
+      const sec = +st.autoAdvance || 0;
+      if (sec > 0) slides.forEach(function (sl, i) { if (sl.type === 'section') adv[i + 1] = Math.round(sec * 1000); });
+      return addTransitions(buf, adv);
+    });
   };
 })();

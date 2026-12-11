@@ -43,7 +43,7 @@ SF.annotate = function (imgObj, onSave) {
     '<button class="ghost" data-act="undo">↶ Rückgängig</button><button class="ghost" data-act="del">Auswahl löschen</button><button class="ghost" data-act="clear">Alle Markierungen entfernen</button>' +
     '<span class="grow"></span><button class="ghost" data-act="cancel">Abbrechen</button><button class="primary" data-act="save">Übernehmen</button>' +
     '</div>' +
-    '<div class="annot-hint">Ziehen zum Zeichnen. Bei „Text“ klicken und Text eingeben. Markierungen erscheinen in der Präsentation nacheinander animiert.</div>' +
+    '<div class="annot-hint">Ziehen zum Zeichnen. Bei „Text“ klicken und Text eingeben. Zuschnitt und Markierungen werden gemerkt und beim Ersetzen durch einen neuen Screenshot automatisch wieder angewendet.</div>' +
     '<div class="annot-area"><div class="annot-wrap stage-like static"><img alt=""><svg class="anno"></svg><div class="crop-box"></div></div></div>' +
     '</div>';
   document.body.appendChild(ov);
@@ -78,7 +78,7 @@ SF.annotate = function (imgObj, onSave) {
     const r = wrap.getBoundingClientRect();
     return { x: Math.min(1, Math.max(0, (e.clientX - r.left) / r.width)), y: Math.min(1, Math.max(0, (e.clientY - r.top) / r.height)) };
   }
-  function snapshot() { undo.push(JSON.stringify({ src: work.src, w: work.w, h: work.h, shapes: work.shapes })); if (undo.length > 40) undo.shift(); }
+  function snapshot() { undo.push(JSON.stringify({ src: work.src, w: work.w, h: work.h, shapes: work.shapes, crop: work.crop || null })); if (undo.length > 40) undo.shift(); }
   function setTool(t) { tool = t; sel = -1; ov.querySelectorAll('[data-tool]').forEach(function (b) { b.classList.toggle('on', b.dataset.tool === t); }); wrap.dataset.tool = t; draw(); }
   function setColor(c) { color = c; ov.querySelectorAll('[data-color]').forEach(function (b) { b.classList.toggle('on', b.dataset.color === c); }); if (sel >= 0) { snapshot(); work.shapes[sel].color = c; draw(); } }
 
@@ -139,6 +139,8 @@ SF.annotate = function (imgObj, onSave) {
         if (s.t === 'text') return Object.assign({}, s, { x: tx(s.x), y: ty(s.y) });
         return Object.assign({}, s, { x: tx(s.x), y: ty(s.y), w: s.w / c.w, h: s.h / c.h });
       }).filter(function (s) { const b = bbox(s); return b.x < 1 && b.y < 1 && b.x + b.w > 0 && b.y + b.h > 0; });
+      const o = work.crop || { x: 0, y: 0, w: 1, h: 1 };
+      work.crop = { x: o.x + c.x * o.w, y: o.y + c.y * o.h, w: c.w * o.w, h: c.h * o.h };   // Zuschnitt merken (für neue Screenshots)
       work.src = src; work.w = sw; work.h = sh;
       setTool('rect');
       img.onload = layout; img.src = src;

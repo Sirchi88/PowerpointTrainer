@@ -1,7 +1,7 @@
 /* Eingabe-Oberfläche: Shopfloor anlegen, Themenblöcke füllen, Vorschau, Präsentieren, Export. */
 (function () {
   const E = SF.esc;
-  const app = { settings: SF.defaultSettings(), shopfloors: [], currentId: null };
+  const app = { settings: SF.defaultSettings(), shopfloors: [], currentId: null, templates: [] };
   const ui = { secId: null, pageId: null, previewIdx: 0 };
   let saveT = null, prevT = null, previewDeck = null;
 
@@ -31,7 +31,7 @@
   function $(s) { return document.querySelector(s); }
   function cur() { return app.shopfloors.find(function (s) { return s.id === app.currentId; }); }
   function sec() { const sf = cur(); return sf && sf.sections.find(function (s) { return s.id === ui.secId; }); }
-  function toast(t) { const el = h('div', { class: 'toast', text: t }); document.body.appendChild(el); setTimeout(function () { el.classList.add('out'); }, 2600); setTimeout(function () { el.remove(); }, 3200); }
+  function toast(t) { document.querySelectorAll('.toast').forEach(function (x) { x.remove(); }); const el = h('div', { class: 'toast', text: t }); document.body.appendChild(el); setTimeout(function () { el.classList.add('out'); }, 2600); setTimeout(function () { el.remove(); }, 3200); }
 
   function changed(structural) {
     const sf = cur(); if (sf) sf.updated = Date.now();
@@ -54,12 +54,42 @@
     if (attrs.type === 'textarea') { const fit = function () { el.style.height = 'auto'; el.style.height = (el.scrollHeight + 2) + 'px'; }; el.addEventListener('input', fit); setTimeout(fit, 0); }
     return el;
   }
+  /* Formatierbares Textfeld (fett, unterstrichen, kursiv, Farben) */
+  const fmtBar = (function () {
+    const bar = h('div', { class: 'fmtbar' });
+    [['bold', '<b>F</b>', 'Fett (Strg+B)'], ['underline', '<u>U</u>', 'Unterstrichen (Strg+U)'], ['italic', '<i>K</i>', 'Kursiv (Strg+I)']].forEach(function (b) {
+      bar.appendChild(h('button', { type: 'button', title: b[2], html: b[1], onmousedown: function (e) { e.preventDefault(); document.execCommand(b[0]); } }));
+    });
+    bar.appendChild(h('span', { class: 'sep' }));
+    Object.keys(SF.TEXT_COLORS).forEach(function (k) {
+      bar.appendChild(h('button', { type: 'button', class: 'col', title: { red: 'Rot', yellow: 'Gelb', green: 'Grün', blue: 'Blau' }[k], style: '--c:' + SF.TEXT_COLORS[k], onmousedown: function (e) { e.preventDefault(); document.execCommand('styleWithCSS', false, false); document.execCommand('foreColor', false, SF.TEXT_COLORS[k]); } }));
+    });
+    bar.appendChild(h('button', { type: 'button', title: 'Formatierung entfernen', text: '⌫', onmousedown: function (e) { e.preventDefault(); document.execCommand('removeFormat'); document.execCommand('unlink'); } }));
+    return bar;
+  })();
+  function rich(obj, key, attrs) {
+    attrs = attrs || {};
+    const el = h('div', { class: 'rt ' + (attrs.class || ''), contenteditable: 'true', 'data-ph': attrs.placeholder || '', spellcheck: 'true' });
+    el.innerHTML = SF.sanitize(obj[key]);
+    el.addEventListener('input', function () { obj[key] = SF.sanitize(el.innerHTML); if (!SF.plain(obj[key]).trim() && !el.querySelector('img')) { if (el.innerHTML === '<br>') el.innerHTML = ''; } changed(attrs.structural); });
+    el.addEventListener('paste', function (e) {
+      const items = Array.from(e.clipboardData ? e.clipboardData.items : []);
+      if (items.some(function (i) { return i.kind === 'file' && i.type.indexOf('image/') === 0; })) return;   // Bilder: globaler Einfügen-Handler
+      e.preventDefault(); e.stopPropagation();
+      document.execCommand('insertText', false, e.clipboardData.getData('text/plain'));
+    });
+    el.addEventListener('focus', function () { const w = el.parentNode; if (w && w.classList.contains('rtwrap')) w.appendChild(fmtBar); fmtBar.classList.add('show'); });
+    el.addEventListener('blur', function () { setTimeout(function () { if (!document.activeElement || !document.activeElement.classList.contains('rt')) fmtBar.classList.remove('show'); }, 120); });
+    if (attrs.onkeydown) el.addEventListener('keydown', attrs.onkeydown);
+    return h('div', { class: 'rtwrap' }, el);
+  }
   function field(label, el, hint) { return h('label', { class: 'field' }, h('span', { class: 'fl', text: label }), el, hint ? h('span', { class: 'fh', text: hint }) : null); }
   function toggle(obj, key, label, structural) {
     const el = h('label', { class: 'switch' }, h('input', { type: 'checkbox', checked: !!obj[key], onchange: function (e) { obj[key] = e.target.checked; changed(structural !== false); if (structural !== false) renderEditor(); } }), h('i'), label ? h('span', { text: label }) : null);
     return el;
   }
   function iconBtn(name, title, fn, cls) { return h('button', { class: 'ib ' + (cls || ''), title: title, html: cls === 'up' ? '▲' : cls === 'down' ? '▼' : SF.icon(name), onclick: function (e) { e.stopPropagation(); fn(e); } }); }
+  function focusEnd(el) { el.focus(); const r = document.createRange(); r.selectNodeContents(el); r.collapse(false); const sel = getSelection(); sel.removeAllRanges(); sel.addRange(r); }
   function move(arr, i, d) { const j = i + d; if (j < 0 || j >= arr.length) return false; const t = arr[i]; arr[i] = arr[j]; arr[j] = t; return true; }
 
   /* ---------- Kopfzeile ---------- */
@@ -118,7 +148,7 @@
     const ideas = SF.SEASON_IDEAS(sf.date);
     if (checks.length || ideas.length) {
       box.appendChild(h('div', { class: 'card tips' }, h('div', { class: 'ct', text: 'Check & Ideen' }),
-        checks.map(function (c) { return h('div', { class: 'tip warn', onclick: function () { selectSection(c.sec); } }, c.text); }),
+        checks.map(function (c) { return h('div', { class: 'tip warn', onclick: function () { if (c.stale) shotsDialog(); else selectSection(c.sec); } }, c.text); }),
         ideas.map(function (t) { return h('div', { class: 'tip idea', text: '💡 ' + t }); })));
     }
   }
@@ -130,7 +160,10 @@
       const d = row.querySelector('.dot'); d.className = 'dot ' + (SF.sectionHasContent(s) ? 'full' : 'none');
     });
   }
-  function selectSection(id) { ui.secId = id; ui.pageId = null; renderSidebar(); renderEditor(); renderPreview(true); }
+  function selectSection(id) {
+    ui.secId = id; ui.pageId = null; renderSidebar(); renderEditor(); renderPreview(true);
+    if (window.matchMedia('(max-width: 900px)').matches) $('#editor').scrollIntoView({ behavior: 'smooth', block: 'start' });
+  }
 
   /* ---------- Bilder ---------- */
   function addImages(files, cb) {
@@ -138,16 +171,26 @@
     if (!list.length) return;
     Promise.all(list.map(SF.imageFromBlob)).then(function (imgs) { cb(imgs); }).catch(function () { alert('Bild konnte nicht gelesen werden.'); });
   }
+  function replaceBtn(img, onDone) {
+    const fi = h('input', { type: 'file', accept: 'image/*', style: 'display:none', onchange: function (e) {
+      const f = e.target.files[0]; if (!f) return;
+      SF.replaceImage(img, f).then(function (n) { Object.assign(img, n); onDone(); toast('Bild ersetzt – Zuschnitt & Markierungen übernommen'); });
+    } });
+    return h('span', {}, h('button', { class: 'small ghost', text: '↻ Ersetzen', title: 'Neues Bild, gleicher Zuschnitt und gleiche Markierungen', onclick: function () { fi.click(); } }), fi);
+  }
   function thumb(img, onChange, onDelete, extra) {
-    const box = h('div', { class: 'thumb' });
+    const box = h('div', { class: 'thumb' + (img.stale ? ' stale' : '') });
     const W = 240, H = Math.round(240 * img.h / img.w);
     box.innerHTML = '<div class="tw" style="height:' + Math.min(H, 180) + 'px"><img src="' + img.src + '"><svg class="anno" viewBox="0 0 ' + W + ' ' + H + '" preserveAspectRatio="xMidYMid meet">' + SF.shapesSvg(img.shapes, W, H, 0) + '</svg></div>';
     const cap = h('input', { type: 'text', placeholder: 'Bildunterschrift (optional)', value: img.caption || '' });
     cap.addEventListener('input', function () { img.caption = cap.value; changed(false); });
     box.appendChild(h('div', { class: 'tbtns' },
       h('button', { class: 'small primary', text: '✎ Markieren', onclick: function () { SF.annotate(img, function (res) { Object.assign(img, res); onChange(); }); } }),
+      replaceBtn(img, onChange),
       extra || null,
+      img.stale ? h('button', { class: 'small ghost', text: '✓ Passt so', title: 'Bild bleibt wie in der Vorwoche', onclick: function () { img.stale = false; onChange(); } }) : null,
       h('button', { class: 'small ghost', text: 'Entfernen', onclick: function () { if (confirm('Bild entfernen?')) onDelete(); } })));
+    if (img.stale) box.appendChild(h('span', { class: 'stalebadge', text: 'Vorwoche – ersetzen?' }));
     box.appendChild(cap);
     if (img.shapes.length) box.appendChild(h('span', { class: 'badge', text: img.shapes.length + ' Markierung' + (img.shapes.length > 1 ? 'en' : '') }));
     return box;
@@ -171,6 +214,10 @@
     if (!s) { s = sf.sections[0]; ui.secId = s && s.id; }
     if (!s) { box.appendChild(h('div', { class: 'empty-state', text: 'Keine Themenblöcke. Links einen hinzufügen.' })); return; }
     const idx = sf.sections.indexOf(s);
+    box.appendChild(h('div', { class: 'mnav' },
+      h('button', { class: 'ib', text: '◀', disabled: idx === 0, onclick: function () { selectSection(sf.sections[idx - 1].id); } }),
+      h('select', { onchange: function (e) { selectSection(e.target.value); } }, sf.sections.map(function (x, i) { return h('option', { value: x.id, selected: x.id === s.id, text: String(i + 1).padStart(2, '0') + ' · ' + x.title + (x.enabled ? '' : ' (aus)') }); })),
+      h('button', { class: 'ib', text: '▶', disabled: idx === sf.sections.length - 1, onclick: function () { selectSection(sf.sections[idx + 1].id); } })));
 
     // Kopf: Icon, Titel
     const iconPick = h('button', { class: 'iconpick', title: 'Symbol wählen', html: SF.icon(s.icon), onclick: function (e) { e.stopPropagation(); openIconPicker(iconPick, s); } });
@@ -213,13 +260,13 @@
         const marks = h('div', { class: 'marks' }, [['none', '→', 'Normal'], ['warn', '!', 'Achtung'], ['ok', '✓', 'Erledigt / positiv'], ['info', 'i', 'Info']].map(function (m) {
           return h('button', { class: 'mk mk-' + m[0] + (pt.mark === m[0] ? ' on' : ''), title: m[2], text: m[1], onclick: function () { pt.mark = m[0]; changed(false); drawPts(); } });
         }));
-        const t = input(pt, 'text', { type: 'textarea', rows: 1, class: 'pt-in', placeholder: 'Punkt, z. B. „Rundgang Bereichsleiter: Werkzeugwagen beschriften“' });
-        t.addEventListener('keydown', function (e) {
+        const t = rich(pt, 'text', { class: 'pt-in', placeholder: 'Text, z. B. „Im Januar ist keine Mehrarbeit vorgesehen.“', onkeydown: function (e) {
           if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); const np = SF.newPoint(); p.points.splice(j + 1, 0, np); changed(true); drawPts(); ptsBox.querySelectorAll('.pt-in')[j + 1].focus(); }
-          if (e.key === 'Backspace' && !t.value && p.points.length > 0) { e.preventDefault(); p.points.splice(j, 1); changed(true); drawPts(); const all = ptsBox.querySelectorAll('.pt-in'); if (all[j - 1]) all[j - 1].focus(); }
-        });
+          if (e.key === 'Backspace' && !SF.plain(pt.text) && !pt.title && p.points.length > 0) { e.preventDefault(); p.points.splice(j, 1); changed(true); drawPts(); const all = ptsBox.querySelectorAll('.pt-in'); if (all[j - 1]) focusEnd(all[j - 1]); }
+        } });
         ptsBox.appendChild(h('div', { class: 'ptrow' }, marks,
-          h('div', { class: 'grow' }, t, input(pt, 'sub', { class: 'sub-in', placeholder: 'Detail / Verantwortlich / Termin (optional)' })),
+          h('div', { class: 'grow' }, input(pt, 'title', { class: 'pt-title', placeholder: 'Überschrift (optional), z. B. Mehrarbeit' }), t,
+            rich(pt, 'sub', { class: 'sub-in', placeholder: 'Detail / Verantwortlich / Termin (optional)' })),
           h('div', { class: 'ptbtns' },
             iconBtn('trend', 'Hoch', function () { if (move(p.points, j, -1)) { changed(false); drawPts(); } }, 'up'),
             iconBtn('trend', 'Runter', function () { if (move(p.points, j, 1)) { changed(false); drawPts(); } }, 'down'),
@@ -244,9 +291,9 @@
       input(p, 'heading', { class: 'ph-in', placeholder: 'Überschrift dieser Folie (optional, sonst Titel des Blocks)' }),
       s.pages.length > 1 ? h('button', { class: 'small ghost danger', text: 'Folie löschen', onclick: function () { if (confirm('Folie löschen?')) { s.pages.splice(pi, 1); changed(true); renderEditor(); } } }) : null));
     card.appendChild(ptsBox);
-    card.appendChild(h('button', { class: 'small ghost addpt', text: '+ Punkt (oder Enter im Textfeld)', onclick: function () { p.points.push(SF.newPoint()); changed(true); drawPts(); const all = ptsBox.querySelectorAll('.pt-in'); all[all.length - 1].focus(); } }));
+    card.appendChild(h('button', { class: 'small ghost addpt', text: '+ Punkt (oder Enter im Textfeld)', onclick: function () { p.points.push(SF.newPoint()); changed(true); drawPts(); const all = ptsBox.querySelectorAll('.pt-title'); all[all.length - 1].focus(); } }));
     card.appendChild(imgBox);
-    card.appendChild(field('Kommentar auf der Folie', input(p, 'callout', { type: 'textarea', rows: 1, placeholder: 'z. B. „Bitte bis Mittwoch erledigen“ – erscheint als Hinweis-Kasten unten' })));
+    card.appendChild(h('div', { class: 'field' }, h('span', { class: 'fl', text: 'Kommentar auf der Folie' }), rich(p, 'callout', { placeholder: 'z. B. „Bitte bis Mittwoch erledigen“ – erscheint als Hinweis-Kasten unten' })));
     return card;
   }
   function setActivePage(id) {
@@ -350,7 +397,7 @@
       return h('button', { class: s.icon === k ? 'on' : '', title: SF.ICONS[k].label, html: SF.icon(k), onclick: function () { s.icon = k; pop.remove(); changed(true); renderEditor(); } });
     }));
     const r = anchor.getBoundingClientRect();
-    pop.style.left = r.left + 'px'; pop.style.top = (r.bottom + 8) + 'px';
+    pop.style.left = Math.max(8, Math.min(r.left, innerWidth - 310)) + 'px'; pop.style.top = (r.bottom + 8) + 'px';
     document.body.appendChild(pop);
     setTimeout(function () { document.addEventListener('click', function f(e) { if (!pop.contains(e.target)) { pop.remove(); document.removeEventListener('click', f); } }); }, 0);
   }
@@ -385,7 +432,7 @@
     const ov = h('div', { class: 'present' }, h('div', { class: 'phost' }),
       h('div', { class: 'pctl' }, h('button', { text: '←', onclick: function (e) { e.stopPropagation(); deck.prev(); } }), h('button', { text: '→', onclick: function (e) { e.stopPropagation(); deck.next(); } }), h('button', { text: 'Beenden (Esc)', onclick: function (e) { e.stopPropagation(); end(); } })));
     document.body.appendChild(ov);
-    const deck = new SF.Deck(ov.querySelector('.phost'), sf, app.settings, {});
+    const deck = new SF.Deck(ov.querySelector('.phost'), sf, app.settings, { auto: +app.settings.autoAdvance || 0 });
     document.documentElement.requestFullscreen && document.documentElement.requestFullscreen().catch(function () {});
     setTimeout(function () { deck.fit(); deck.go(startAt || 0); }, 60);
     let hideT;
@@ -398,7 +445,7 @@
     function fit() { deck.fit(); }
     function fsch() { if (!document.fullscreenElement && ov.isConnected) setTimeout(fit, 50); else fit(); }
     function mm() { ov.classList.add('showctl'); clearTimeout(hideT); hideT = setTimeout(function () { ov.classList.remove('showctl'); }, 1800); }
-    function end() { document.removeEventListener('keydown', key); window.removeEventListener('resize', fit); document.removeEventListener('fullscreenchange', fsch); ov.remove(); if (document.fullscreenElement) document.exitFullscreen(); }
+    function end() { deck.destroy(); document.removeEventListener('keydown', key); window.removeEventListener('resize', fit); document.removeEventListener('fullscreenchange', fsch); ov.remove(); if (document.fullscreenElement) document.exitFullscreen(); }
     ov.addEventListener('click', function () { deck.next(); });
     ov.addEventListener('contextmenu', function (e) { e.preventDefault(); deck.prev(); });
     ov.addEventListener('mousemove', mm);
@@ -420,27 +467,142 @@
   function newShopfloorDialog() {
     const last = app.shopfloors.slice().sort(function (a, b) { return b.date.localeCompare(a.date); })[0];
     let mode = last ? 'copy' : 'empty';
-    const withImg = h('input', { type: 'checkbox' });
+    const withImg = h('input', { type: 'checkbox', checked: true });
     const date = h('input', { type: 'date', value: last ? SF.nextFriday(SF.addDays(last.date, 1)) : SF.nextFriday() });
+    const opt = function (val, title, text, checked) {
+      return h('label', { class: 'radio' }, h('input', { type: 'radio', name: 'm', checked: checked, onchange: function () { mode = val; } }), h('span', {}, h('b', { text: title }), text ? ' – ' + text : ''));
+    };
     const body = h('div', { class: 'stack' },
       field('Datum', date),
-      last ? h('label', { class: 'radio' }, h('input', { type: 'radio', name: 'm', checked: true, onchange: function () { mode = 'copy'; } }), h('span', {}, h('b', { text: 'Vorwoche übernehmen' }), ' – Inhalte vom ' + SF.fmtDate(last.date) + ' als Startpunkt')) : null,
-      last ? h('label', { class: 'check indent' }, withImg, h('span', { text: 'Bilder/Screenshots auch übernehmen' })) : null,
-      h('label', { class: 'radio' }, h('input', { type: 'radio', name: 'm', checked: !last, onchange: function () { mode = 'empty'; } }), h('span', {}, h('b', { text: 'Leer starten' }), ' – mit den Standard-Themenblöcken')));
+      last ? opt('copy', 'Vorwoche übernehmen', 'Inhalte vom ' + SF.fmtDate(last.date) + ' als Startpunkt', true) : null,
+      app.templates.map(function (t) { return opt('tpl:' + t.id, 'Vorlage „' + t.name + '“', 'gespeichert am ' + SF.fmtDate(SF.ymd(new Date(t.created))), false); }),
+      opt('empty', 'Leer starten', 'mit den Standard-Themenblöcken', !last),
+      (last || app.templates.length) ? h('label', { class: 'check' }, withImg, h('span', { text: 'Screenshots als Platzhalter übernehmen – danach einfach die neuen Bilder reinziehen, Zuschnitt & Markierungen bleiben' })) : null);
     modal('Neuer Shopfloor', body, [{ text: 'Abbrechen' }, { text: 'Anlegen', cls: 'primary', fn: function () {
-      const sf = mode === 'copy' && last ? SF.copyShopfloor(last, withImg.checked) : SF.newShopfloor(app.settings);
+      let sf;
+      const tpl = mode.indexOf('tpl:') === 0 && app.templates.find(function (t) { return 'tpl:' + t.id === mode; });
+      if (tpl) { sf = SF.copyShopfloor(tpl.sf, withImg.checked); sf.xmas = !!tpl.sf.xmas; }
+      else if (mode === 'copy' && last) { sf = SF.copyShopfloor(last, withImg.checked); sf.xmas = last.xmas; }
+      else { sf = SF.newShopfloor(app.settings); sf.xmas = false; }
       sf.date = date.value || sf.date;
-      sf.xmas = mode === 'copy' && last ? last.xmas : false;
       app.shopfloors.push(sf); app.currentId = sf.id; ui.secId = null; ui.pageId = null;
       changed(true); renderAll(); toast('Shopfloor für ' + SF.fmtDate(sf.date) + ' angelegt');
+      if (SF.imageSlots(sf).some(function (x) { return x.img.stale; })) setTimeout(shotsDialog, 300);
     } }]);
   }
+
+  /* Screenshots der Woche auf einen Schlag aktualisieren */
+  function shotsDialog() {
+    const sf = cur(); if (!sf) return;
+    const list = h('div', { class: 'slotlist' });
+    const fi = h('input', { type: 'file', accept: 'image/*', multiple: true, style: 'display:none', onchange: function (e) { fill(Array.from(e.target.files)); e.target.value = ''; } });
+    const drop = h('div', { class: 'dropzone big' }, h('b', { text: 'Neue Screenshots hierher ziehen' }), h('span', { text: 'oder klicken / Strg+V – sie werden der Reihe nach in die markierten Plätze gesetzt, mit gleichem Zuschnitt und gleichen Markierungen' }));
+    drop.onclick = function () { fi.click(); };
+    drop.addEventListener('dragover', function (e) { e.preventDefault(); drop.classList.add('over'); });
+    drop.addEventListener('dragleave', function () { drop.classList.remove('over'); });
+    drop.addEventListener('drop', function (e) { e.preventDefault(); drop.classList.remove('over'); fill(Array.from(e.dataTransfer.files)); });
+    function slots() { return SF.imageSlots(sf); }
+    function fill(files, target) {
+      files = files.filter(function (f) { return f.type && f.type.indexOf('image/') === 0; });
+      if (!files.length) return;
+      const all = slots();
+      let order = target ? [target] : all.filter(function (x) { return x.img.stale; });
+      if (!order.length) order = all;
+      const jobs = files.slice(0, order.length).map(function (f, i) {
+        const sl = order[i];
+        return SF.replaceImage(sl.img, f).then(function (n) { Object.assign(sl.img, n); });
+      });
+      Promise.all(jobs).then(function () {
+        changed(true); draw(); renderEditor(); renderSidebar();
+        toast(jobs.length + ' Bild' + (jobs.length > 1 ? 'er' : '') + ' aktualisiert' + (files.length > order.length ? ' · ' + (files.length - order.length) + ' übrig (keine freien Plätze)' : ''));
+      }).catch(function () { alert('Bild konnte nicht gelesen werden.'); });
+    }
+    function draw() {
+      list.innerHTML = '';
+      const all = slots();
+      if (!all.length) { list.appendChild(h('div', { class: 'note', text: 'In diesem Shopfloor sind noch keine Screenshots. Füge sie einmal in den Themenblöcken ein und markiere sie – ab dann kannst du sie hier jede Woche mit einem Rutsch austauschen.' })); return; }
+      all.forEach(function (sl, i) {
+        const one = h('input', { type: 'file', accept: 'image/*', style: 'display:none', onchange: function (e) { fill(Array.from(e.target.files), sl); } });
+        list.appendChild(h('div', { class: 'slotrow' + (sl.img.stale ? ' stale' : '') },
+          h('span', { class: 'snr', text: String(i + 1) }),
+          h('img', { src: sl.img.src, alt: '' }),
+          h('div', { class: 'grow' }, h('b', { text: sl.label }), h('div', { class: 'sub', text: sl.sub })),
+          h('span', { class: 'sst', text: sl.img.stale ? 'Vorwoche' : 'aktuell ✓' }),
+          h('button', { class: 'small ghost', text: '↻', title: 'Dieses Bild ersetzen', onclick: function () { one.click(); } }), one,
+          sl.img.stale ? h('button', { class: 'small ghost', text: 'Passt', title: 'Bild bleibt wie in der Vorwoche', onclick: function () { sl.img.stale = false; changed(true); draw(); renderEditor(); renderSidebar(); } }) : null));
+      });
+    }
+    draw();
+    const bg = modal('⟳ Screenshots der Woche', h('div', { class: 'stack' }, drop, fi, list), [{ text: 'Fertig', cls: 'primary', fn: function () { renderEditor(); renderSidebar(); renderPreview(true); } }]);
+    bg.querySelector('.modal').classList.add('wide');
+    function onPaste(e) {
+      if (!bg.isConnected) { document.removeEventListener('paste', onPaste); return; }
+      const files = Array.from(e.clipboardData ? e.clipboardData.items : []).filter(function (i) { return i.kind === 'file' && i.type.indexOf('image/') === 0; }).map(function (i) { return i.getAsFile(); });
+      if (files.length) { e.preventDefault(); fill(files); }
+    }
+    document.addEventListener('paste', onPaste);
+  }
+
+  /* Foto für die Titelfolie: rund zuschneiden */
+  function photoDialog(st, onDone) {
+    const fi = h('input', { type: 'file', accept: 'image/*', style: 'display:none' });
+    const cv = h('canvas', { width: 600, height: 600, class: 'photocv' });
+    const zoom = h('input', { type: 'range', min: 1, max: 4, step: 0.01, value: 1 });
+    let img = null, z = 1, ox = 0, oy = 0;
+    function base() { return img ? 600 / Math.min(img.width, img.height) : 1; }
+    function clamp() { const s = base() * z, w = img.width * s, hh = img.height * s; ox = Math.min(0, Math.max(600 - w, ox)); oy = Math.min(0, Math.max(600 - hh, oy)); }
+    function draw() {
+      const c = cv.getContext('2d'); c.fillStyle = '#0b1830'; c.fillRect(0, 0, 600, 600);
+      if (!img) return;
+      clamp(); const s = base() * z; c.drawImage(img, ox, oy, img.width * s, img.height * s);
+      c.save(); c.fillStyle = 'rgba(5,12,28,.6)'; c.beginPath(); c.rect(0, 0, 600, 600); c.arc(300, 300, 296, 0, Math.PI * 2, true); c.fill('evenodd'); c.restore();
+      c.strokeStyle = '#5cc8ff'; c.lineWidth = 4; c.beginPath(); c.arc(300, 300, 296, 0, Math.PI * 2); c.stroke();
+    }
+    fi.onchange = function (e) {
+      const f = e.target.files[0]; if (!f) return;
+      const r = new FileReader(); r.onload = function () { SF.loadImage(r.result).then(function (im) { img = im; z = 1; zoom.value = 1; const s = base(); ox = (600 - im.width * s) / 2; oy = (600 - im.height * s) / 2; draw(); }); }; r.readAsDataURL(f);
+    };
+    zoom.oninput = function () {
+      if (!img) return; const nz = +zoom.value, cx = (300 - ox) / (base() * z), cy = (300 - oy) / (base() * z);
+      z = nz; ox = 300 - cx * base() * z; oy = 300 - cy * base() * z; draw();
+    };
+    let drag = null;
+    cv.addEventListener('pointerdown', function (e) { if (!img) { fi.click(); return; } drag = { x: e.clientX, y: e.clientY, ox: ox, oy: oy }; cv.setPointerCapture(e.pointerId); });
+    cv.addEventListener('pointermove', function (e) { if (!drag) return; const k = 600 / cv.getBoundingClientRect().width; ox = drag.ox + (e.clientX - drag.x) * k; oy = drag.oy + (e.clientY - drag.y) * k; draw(); });
+    cv.addEventListener('pointerup', function () { drag = null; });
+    cv.addEventListener('wheel', function (e) { if (!img) return; e.preventDefault(); zoom.value = Math.min(4, Math.max(1, z * (e.deltaY < 0 ? 1.08 : 0.93))); zoom.oninput(); }, { passive: false });
+    draw();
+    const body = h('div', { class: 'stack photobox' },
+      h('div', { class: 'note', text: 'Bild wählen, mit der Maus/dem Finger verschieben und zoomen, bis dein Kopf im Kreis sitzt. Das Foto bleibt nur in diesem Browser (und in deinen Sicherungen).' }),
+      cv, h('div', { class: 'btnrow' }, h('button', { class: 'ghost', text: 'Bild wählen …', onclick: function () { fi.click(); } }), fi, h('span', { class: 'fl', text: 'Zoom' }), zoom));
+    modal('Foto für die Titelfolie', body, [{ text: 'Abbrechen' }, { text: 'Übernehmen', cls: 'primary', fn: function () {
+      if (!img) return false;
+      const out = document.createElement('canvas'); out.width = out.height = 512;
+      const s = base() * z * 512 / 600;
+      out.getContext('2d').drawImage(img, ox * 512 / 600, oy * 512 / 600, img.width * s, img.height * s);
+      st.photo = out.toDataURL('image/jpeg', 0.9); onDone();
+    } }]);
+    setTimeout(function () { fi.click(); }, 50);
+  }
+
   function settingsDialog() {
     const st = SF.clone(app.settings);
+    const ph = h('div', { class: 'photorow' });
+    function drawPh() {
+      ph.innerHTML = '';
+      ph.appendChild(st.photo ? h('img', { src: st.photo, class: 'phprev', alt: '' }) : h('div', { class: 'phprev none', text: '?' }));
+      ph.appendChild(h('button', { class: 'small ghost', text: st.photo ? 'Foto ändern …' : 'Foto hinzufügen …', onclick: function () { photoDialog(st, drawPh); } }));
+      if (st.photo) ph.appendChild(h('button', { class: 'small ghost danger', text: 'Entfernen', onclick: function () { st.photo = null; drawPh(); } }));
+    }
+    drawPh();
+    const autoSel = h('select', { onchange: function (e) { st.autoAdvance = +e.target.value; } },
+      [[0, 'aus – immer selbst weiterklicken'], [1.5, '1,5 Sekunden'], [2, '2 Sekunden'], [3, '3 Sekunden'], [4, '4 Sekunden'], [5, '5 Sekunden']].map(function (o) { return h('option', { value: o[0], selected: +st.autoAdvance === o[0], text: o[1] }); }));
     const body = h('div', { class: 'stack' },
       h('div', { class: 'grid2' }, field('Dein Name (Titelfolie)', input(st, 'presenter', { placeholder: 'Vorname Nachname' })), field('Funktion', input(st, 'role'))),
+      field('Foto auf der Titelfolie (optional)', ph),
       field('Bereich / Abteilung', input(st, 'dept')),
       field('Standard-Stil für neue Shopfloors', h('select', { onchange: function (e) { st.defaultTheme = e.target.value; } }, Object.keys(SF.THEMES).map(function (k) { return h('option', { value: k, selected: st.defaultTheme === k, text: SF.THEMES[k] }); }))),
+      field('Kapitel-Intro automatisch weiterblättern nach', autoSel, 'Gilt beim Präsentieren und in der PowerPoint.'),
       field('Abschlussfolie – Überschrift', input(st, 'endTitle')),
       field('Abschlussfolie – Unterzeile', input(st, 'endSub')),
       h('div', { class: 'note', text: 'Alle Daten bleiben nur in diesem Browser gespeichert. Für eine Sicherung oder den Umzug auf einen anderen PC: „Sichern“ in der Kopfzeile.' }));
@@ -455,17 +617,43 @@
         if (!d.shopfloors) throw new Error('Keine Shopfloor-Sicherung');
         if (!confirm('Sicherung laden? ' + d.shopfloors.length + ' Shopfloor(s). Vorhandene mit gleicher ID werden ersetzt, andere bleiben erhalten.')) return;
         d.shopfloors.forEach(function (s) { const i = app.shopfloors.findIndex(function (x) { return x.id === s.id; }); if (i >= 0) app.shopfloors[i] = s; else app.shopfloors.push(s); });
-        if (d.settings) app.settings = Object.assign(SF.defaultSettings(), d.settings);
+        if (d.settings) app.settings = d.settings;
+        (d.templates || []).forEach(function (t) { if (!app.templates.some(function (x) { return x.id === t.id; })) app.templates.push(t); });
+        SF.migrate(app);
         app.currentId = d.currentId || app.shopfloors[0].id; ui.secId = null;
         changed(true); renderAll(); toast('Sicherung geladen');
       }).catch(function (err) { alert('Datei konnte nicht gelesen werden: ' + err.message); });
     } });
     const sf = cur();
+    const tplBox = h('div', { class: 'archive' });
+    function drawTpl() {
+      tplBox.innerHTML = '';
+      app.templates.forEach(function (t) {
+        tplBox.appendChild(h('div', { class: 'arow' }, h('span', { text: '★ ' + t.name }),
+          h('button', { class: 'small ghost danger', text: 'Löschen', onclick: function () { if (!confirm('Vorlage „' + t.name + '“ löschen?')) return; app.templates = app.templates.filter(function (x) { return x !== t; }); changed(true); drawTpl(); } })));
+      });
+    }
+    drawTpl();
     const body = h('div', { class: 'stack' },
       h('p', { text: 'Deine Daten liegen nur in diesem Browser. Sichere sie regelmäßig als Datei (z. B. auf dem Firmenlaufwerk).' }),
       h('div', { class: 'btnrow' },
         h('button', { class: 'primary', text: '⬇ Alles sichern (.json)', onclick: function () { download(new Blob([JSON.stringify(app)], { type: 'application/json' }), 'shopfloor-sicherung-' + SF.ymd(new Date()) + '.json'); } }),
         h('button', { text: '⬆ Sicherung laden', onclick: function () { fileIn.click(); } }), fileIn),
+      h('hr'),
+      h('div', { class: 'fl', text: 'Vorlagen' }),
+      h('p', { class: 'note', text: 'Speichere den aktuellen Shopfloor als Vorlage (z. B. „Produktionssitzung“). Beim nächsten „+ Neuer Shopfloor“ wählst du sie aus und ziehst nur noch die neuen Screenshots rein – Zuschnitt und Markierungen bleiben gleich.' }),
+      (function () {
+        const name = h('input', { type: 'text', placeholder: 'Name der Vorlage, z. B. Standard-Shopfloor' });
+        return h('div', { class: 'btnrow' }, name, h('button', { text: '★ Als Vorlage speichern', onclick: function () {
+          const n = name.value.trim() || ('Vorlage ' + SF.fmtDate(sf.date));
+          const ex = app.templates.find(function (t) { return t.name === n; });
+          if (ex && !confirm('Vorlage „' + n + '“ überschreiben?')) return;
+          const t = SF.makeTemplate(sf, n);
+          if (ex) app.templates[app.templates.indexOf(ex)] = t; else app.templates.push(t);
+          changed(true); drawTpl(); name.value = ''; toast('Vorlage „' + n + '“ gespeichert');
+        } }));
+      })(),
+      tplBox,
       h('hr'),
       h('div', { class: 'fl', text: 'Archiv' }),
       h('div', { class: 'archive' }, app.shopfloors.slice().sort(function (a, b) { return b.date.localeCompare(a.date); }).map(function (s) {
@@ -521,6 +709,7 @@
     $('#btnPptx').onclick = exportPptx;
     $('#btnSettings').onclick = settingsDialog;
     $('#btnBackup').onclick = backupDialog;
+    $('#btnShots').onclick = shotsDialog;
     $('#pvPrev').onclick = function () { stepPreview(-1); };
     $('#pvNext').onclick = function () { stepPreview(1); };
     window.addEventListener('resize', function () { if (previewDeck) previewDeck.fit(); });
@@ -529,8 +718,10 @@
 
   SF.db.get('app').then(function (stored) {
     if (stored && stored.shopfloors && stored.shopfloors.length) {
-      app.settings = Object.assign(SF.defaultSettings(), stored.settings || {});
+      app.settings = stored.settings || {};
       app.shopfloors = stored.shopfloors; app.currentId = stored.currentId || stored.shopfloors[0].id;
+      app.templates = stored.templates || [];
+      SF.migrate(app);
     } else {
       const sf = SF.newShopfloor(app.settings);
       app.shopfloors = [sf]; app.currentId = sf.id;
