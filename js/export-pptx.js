@@ -16,6 +16,10 @@ window.SF = window.SF || {};
     return p;
   }
   const hex = function (c) { return '#' + c; };
+  function mix(a, b, t) {
+    const p = function (c, i) { return parseInt(c.substr(i, 2), 16); };
+    return [0, 2, 4].map(function (i) { return Math.round(p(a, i) * t + p(b, i) * (1 - t)).toString(16).padStart(2, '0'); }).join('').toUpperCase();
+  }
 
   /* ---------- Hintergrund als Bild ---------- */
   function background(sf, P) {
@@ -53,7 +57,7 @@ window.SF = window.SF || {};
       for (let k = 0; k < n; k++) { const px = k * 1920 / n + 1920 / n / 2; x.shadowColor = cols[k % 4]; x.shadowBlur = 14; x.fillStyle = cols[k % 4]; x.beginPath(); x.arc(px, 33, 7, 0, 6.283); x.fill(); }
       x.shadowBlur = 0;
     }
-    return c.toDataURL('image/png');
+    return c.toDataURL('image/jpeg', 0.92);
   }
 
   /* ---------- Hilfen ---------- */
@@ -100,7 +104,6 @@ window.SF = window.SF || {};
 
   /* ---------- Gerüst je Folie ---------- */
   function frame(s, sl, sf, P, ctx) {
-    s.background = { data: ctx.bg };
     s.addShape('rect', { x: X(1920 - 100 - 193), y: X(sf.xmas ? 74 : 56), w: X(193), h: X(70), fill: { color: 'FFFFFF' }, line: { type: 'none' }, rectRadius: P.round ? 0.08 : 0, objectName: '!!logobox' });
     s.addImage({ data: ctx.logo, x: X(1920 - 100 - 193 + 11), y: X((sf.xmas ? 74 : 56) + 7), w: X(171), h: X(56), objectName: '!!logo' });
     T(s, (sf.xmas ? 'Weihnachts-Shopfloor' : 'Shopfloor') + ' · ' + SF.fmtDate(sf.date) + ' · KW ' + SF.isoWeek(sf.date), 19, { x: 110, y: 1012, w: 900, h: 30, color: P.muted, font: MONO });
@@ -182,8 +185,8 @@ window.SF = window.SF || {};
   };
   R.section = function (s, sl, sf, P, ctx) {
     const sec = sl.sec;
-    s.addText(String(sl.num).padStart(2, '0'), { x: X(90), y: X(120), w: X(1100), h: X(480), fontSize: PT(500), fontFace: P.num, color: P.acc, margin: 0, valign: 'top',
-      outline: { size: 1.5, color: P.acc }, transparency: 82, objectName: '!!hnum' });
+    s.addText(String(sl.num).padStart(2, '0'), { x: X(90), y: X(110), w: X(1100), h: X(440), fontSize: PT(420), fontFace: P.num, color: mix(P.acc, P.bg, 0.16), margin: 0, valign: 'top',
+      outline: { size: 1.5, color: P.acc }, objectName: '!!hnum' });
     s.addImage({ data: ctx.icons[sec.icon], x: X(1270), y: X(170), w: X(480), h: X(480), objectName: '!!hico' });
     T(s, upper(true, 'Kapitel ' + sl.num + ' von ' + sl.total), 24, { x: 120, y: 640, w: 900, h: 36, color: P.acc, font: MONO, extra: { charSpacing: 6 } });
     T(s, upper(P, sec.title), sec.title.length > 32 ? 80 : sec.title.length > 22 ? 98 : 116, { x: 112, y: 690, w: 1700, h: 150, color: P.fg, bold: true, valign: 'top', extra: { objectName: '!!htitle' } });
@@ -332,8 +335,9 @@ window.SF = window.SF || {};
       pptx.layout = 'LAYOUT_WIDE';
       pptx.title = 'Shopfloor ' + SF.fmtDate(sf.date);
       pptx.author = st.presenter || '';
+      pptx.defineSlideMaster({ title: 'SHOPFLOOR', background: { data: ctx.bg } });
       slides.forEach(function (sl) {
-        const s = pptx.addSlide();
+        const s = pptx.addSlide({ masterName: 'SHOPFLOOR' });
         frame(s, sl, sf, P, ctx);
         R[sl.type](s, sl, sf, P, ctx);
         if (sl.type === 'page' && sl.page.callout) s.addNotes(sl.page.callout);
