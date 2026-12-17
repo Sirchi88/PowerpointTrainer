@@ -498,6 +498,23 @@
     const secs = sf.sections.filter(function (x) { return x.enabled && !SF.isFixed(x); });
     card.appendChild(h('div', { class: 'aglist' }, secs.map(function (x, i) { return h('span', { class: 'chip static', html: String(i + 1).padStart(2, '0') + ' ' + SF.icon(x.icon) + ' ' + E(x.title) }); })));
     card.appendChild(h('div', { class: 'fh', text: 'Reihenfolge und Auswahl änderst du links in der Liste der Themenblöcke. Bei nur einem Block wird die Agenda übersprungen.' }));
+    /* Zusätzliche Punkte nur für die Agenda – ohne eigene Folie */
+    if (!Array.isArray(d.items)) d.items = [];
+    const xl = h('div', { class: 'stack' });
+    function drawX() {
+      xl.innerHTML = '';
+      d.items.forEach(function (it, i) {
+        xl.appendChild(h('div', { class: 'row agx' }, h('span', { class: 'agxn', text: String(secs.length + i + 1).padStart(2, '0') }), iconPickFor(it, 'icon', function () { changed(false); }),
+          input(it, 'title', { placeholder: 'z. B. Persönliche Worte' }), input(it, 'sub', { placeholder: 'Unterzeile (optional)' }),
+          iconBtn('', 'nach oben', function () { if (move(d.items, i, -1)) { changed(false); drawX(); } }, 'up'),
+          iconBtn('', 'nach unten', function () { if (move(d.items, i, 1)) { changed(false); drawX(); } }, 'down'),
+          h('button', { class: 'ib del', title: 'Punkt entfernen', text: '×', onclick: function () { d.items.splice(i, 1); changed(false); drawX(); } })));
+      });
+    }
+    drawX();
+    card.appendChild(field('Zusätzliche Agenda-Punkte (ohne eigene Folie)', h('div', {}, xl,
+      h('button', { class: 'small ghost', text: '+ Punkt hinzufügen', onclick: function () { d.items.push({ id: SF.uid(), title: '', sub: '', icon: 'heart' }); changed(false); drawX(); const ins = xl.querySelectorAll('input'); if (ins.length) ins[ins.length - 2].focus(); } })),
+      'Erscheint nur in der Agenda, hinter den Themenblöcken – z. B. „Persönliche Worte“, die du auf der Abschlussfolie sagst.'));
     return card;
   }
 
