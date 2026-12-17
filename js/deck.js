@@ -41,6 +41,14 @@ SF.THEMES = { blueprint: 'Blueprint', tiefblau: 'Tiefblau' };
     return ((c && c.items) || []).filter(function (x) { return x.on !== false && (String(x.label || '').trim() || SF.num(x.value) != null); });
   };
   SF.chartKwNum = function (label) { const m = /^\s*(?:kw|cw|wk)\s*0*(\d{1,2})\s*$/i.exec(String(label || '')); return m ? +m[1] : null; };
+  /* Ampel nach KW: vergangen grün, aktuell 80 % grün / 20 % rot, Zukunft gelb */
+  SF.kwPhase = function (kw, cur) {
+    if (!kw || !cur) return null;
+    let d = kw - cur; if (d < -26) d += 52; else if (d > 26) d -= 52;
+    return d < 0 ? 'past' : d > 0 ? 'fut' : 'cur';
+  };
+  SF.AMP = { past: '3FCB6E', cur: '3FCB6E', red: 'F0504F', fut: 'F7CF3D' };
+  SF.ampLegend = function () { return '<div class="xleg amp"><span class="ap-past"><i></i>vergangene KW</span><span class="ap-cur"><i></i>aktuelle KW</span><span class="ap-fut"><i></i>kommende KW</span></div>'; };
   SF.chartHTML = function (c, W, H, i) {
     const it = SF.chartItems(c), type = c.type || 'col', cur = SF._curKw;
     const vals = it.map(function (x) { return SF.num(x.value) || 0; });
@@ -50,7 +58,8 @@ SF.THEMES = { blueprint: 'Blueprint', tiefblau: 'Tiefblau' };
     let h = '<figure class="r xch t-' + type + '" style="--i:' + (i || 0) + ';width:' + W + 'px;height:' + H + 'px;--n:' + it.length + '">';
     if (c.title) h += '<figcaption class="xt">' + E(c.title) + (c.unit && c.unit !== '%' ? '<small>' + E(c.unit) + '</small>' : '') + '</figcaption>';
     const isCur = function (x) { return c.hl !== false && cur && SF.chartKwNum(x.label) === cur; };
-    const cls = function (x) { return (isCur(x) ? ' cur' : '') + (series && x.s ? ' xs' + x.s : ''); };
+    const amp = c.amp !== false && type !== 'kpi' && it.some(function (x) { return SF.chartKwNum(x.label) != null; });
+    const cls = function (x) { const ph = amp && SF.kwPhase(SF.chartKwNum(x.label), cur); return (isCur(x) ? ' cur' : '') + (ph ? ' ap-' + ph : series && x.s ? ' xs' + x.s : ''); };
     if (type === 'kpi') {
       h += '<div class="xk">' + it.map(function (x, j) { return '<div class="xkt' + cls(x) + '" style="--j:' + j + '"><b>' + fv(x.value) + '</b><span>' + E(x.label) + '</span></div>'; }).join('') + '</div>';
     } else if (type === 'bar') {
@@ -62,7 +71,8 @@ SF.THEMES = { blueprint: 'Blueprint', tiefblau: 'Tiefblau' };
     } else {
       h += '<div class="xp">' + it.map(function (x, j) { return '<div class="xb' + cls(x) + '" style="--j:' + j + ';--h:' + (vals[j] / max * 100).toFixed(1) + '%"><div class="xf"></div><b class="xv">' + fv(x.value) + '</b><span class="xl">' + E(x.label) + '</span></div>'; }).join('') + '</div>';
     }
-    if (series && c.legend && c.legend.some(Boolean)) h += '<div class="xleg">' + c.colors.map(function (col, k) { return c.legend[k] ? '<span class="xs' + k + '"><i></i>' + E(c.legend[k]) + '</span>' : ''; }).join('') + '</div>';
+    if (amp) h += SF.ampLegend();
+    else if (series && c.legend && c.legend.some(Boolean)) h += '<div class="xleg">' + c.colors.map(function (col, k) { return c.legend[k] ? '<span class="xs' + k + '"><i></i>' + E(c.legend[k]) + '</span>' : ''; }).join('') + '</div>';
     return h + '</figure>';
   };
 
@@ -239,14 +249,15 @@ SF.THEMES = { blueprint: 'Blueprint', tiefblau: 'Tiefblau' };
     let bars = '';
     w.forEach(function (x, j) {
       const v = SF.num(x.value), hh = Math.round(v / maxV * hmax), over = cap && v > cap;
-      const isCur = (+String(x.kw).replace(/\D/g, '') === curKw);
-      bars += '<div class="bar' + (over ? ' over' : '') + (isCur ? ' cur' : '') + '" style="--i:' + j + ';height:' + hh + 'px">' +
+      const isCur = (+String(x.kw).replace(/\D/g, '') === curKw), ph = d.amp !== false && SF.kwPhase(+String(x.kw).replace(/\D/g, '') || 0, curKw);
+      bars += '<div class="bar' + (over && !ph ? ' over' : '') + (isCur ? ' cur' : '') + (ph ? ' ap-' + ph : '') + '" style="--i:' + j + ';height:' + hh + 'px">' +
         (isCur ? '<div class="curtag">aktuelle Woche</div>' : '') +
         '<div class="fill"></div><div class="v">' + E(x.value) + (d.unit === '%' ? '%' : '') + '</div><div class="k">' + E(SF.kwLabel(x.kw)) + '</div></div>';
     });
     let h = head(sl, d.unit && d.unit !== '%' ? d.unit + ' je Kalenderwoche' : '', d.title || 'Auslastung') +
       '<div class="chart" style="height:' + (hmax + 70) + 'px">' + bars +
-      (cap ? '<div class="capline" style="bottom:' + Math.round(cap / maxV * hmax) + 'px"><span>Kapazität ' + cap + ' ' + E(d.unit) + '</span></div>' : '') + '</div>';
+      (cap ? '<div class="capline" style="bottom:' + Math.round(cap / maxV * hmax) + 'px"><span>Kapazität ' + cap + ' ' + E(d.unit) + '</span></div>' : '') + '</div>' +
+      (d.amp !== false && w.length ? '<div class="r chleg" style="--i:' + w.length + '">' + SF.ampLegend() + '</div>' : '');
     if (notes.length) h += '<div class="chart-notes' + (notes.length > 2 ? ' two' : '') + '" style="top:' + (270 + hmax + 70 + 80) + 'px">' + pointsHTML(notes, w.length > 0 ? 6 : 0, notes.length > 4 ? 'sm' : 'md', ' style="--pt0:1700ms"') + '</div>';
     return h;
   };
@@ -293,8 +304,8 @@ SF.THEMES = { blueprint: 'Blueprint', tiefblau: 'Tiefblau' };
     gs.forEach(function (g, j) {
       const c = SF.num(g.count);
       h += '<div' + r(j, 'sg' + (g.flag ? ' flag' : '')) + '><div class="sg-ico">' + SF.icon(g.icon || 'users') + '</div>' +
-        '<div class="sg-x"><div class="sg-n"><span data-count="' + c + '">' + c + '</span><small>×</small></div><div class="sg-l">' + E(g.label) + '</div></div>' +
-        people(c, big ? 40 : 24) + (g.note ? '<div class="sg-note">' + E(g.note) + '</div>' : '') + '</div>';
+        '<div class="sg-x"><div class="sg-top"><div class="sg-n"><span data-count="' + c + '">' + c + '</span><small>×</small></div>' + (big ? '' : people(c, 24)) + '</div><div class="sg-l">' + E(g.label) + '</div></div>' +
+        (big ? people(c, 40) : '') + (g.note ? '<div class="sg-note">' + E(g.note) + '</div>' : '') + '</div>';
     });
     h += '</div><div' + r(n + 1, 'stotal' + (notes ? '' : ' solo')) + '>' + (notes ? '<div class="st-notes">' + SF.sanitize(part.notes) + '</div>' : '') +
       '<div class="st-sum"><span>Gesamte Mitarbeiterzahl</span><b data-count="' + tot + '">' + tot + '</b></div></div>';

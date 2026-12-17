@@ -125,6 +125,30 @@ window.SF = window.SF || {};
   function fitBox(w, h, maxW, maxH) { const k = Math.min(maxW / w, maxH / h); return { w: w * k, h: h * k }; }
   /* Diagramm aus Screenshot im Folien-Stil (wie SF.chartHTML) */
   let CTX = null, PT_ANIM = 'slide';
+  /* Ampel-Balken: Zukunft gelb, vergangen grün, aktuell 80 % grün + 20 % rot oben */
+  function ampBar(s, ph, x, y, w, h, horiz, extra) {
+    const A = SF.AMP, col = ph === 'fut' ? A.fut : A.past;
+    const base = function (o) { return Object.assign({ line: { type: 'none' } }, o); };
+    if (ph !== 'cur') { s.addShape('rect', base({ x: X(x), y: X(y), w: X(w), h: X(h), fill: { color: col, transparency: 6 } })); return; }
+    if (horiz) {
+      s.addShape('rect', base({ x: X(x), y: X(y), w: X(w * 0.8), h: X(h), fill: { color: A.past } }));
+      s.addShape('rect', base({ x: X(x + w * 0.8), y: X(y), w: X(w * 0.2), h: X(h), fill: { color: A.red } }));
+    } else {
+      s.addShape('rect', base({ x: X(x), y: X(y + h * 0.2), w: X(w), h: X(h * 0.8), fill: { color: A.past } }));
+      s.addShape('rect', base({ x: X(x), y: X(y), w: X(w), h: X(h * 0.2), fill: { color: A.red } }));
+    }
+    if (extra) s.addShape('rect', { x: X(x - 4), y: X(y - 4), w: X(w + 8), h: X(h + 4 + (horiz ? 4 : 0)), fill: { type: 'none' }, line: { color: extra, width: 2.5 } });
+  }
+  function ampLegend(s, P, rightX, y) {
+    const items = [['vergangene KW', 'past'], ['aktuelle KW', 'cur'], ['kommende KW', 'fut']];
+    let lx = rightX;
+    items.slice().reverse().forEach(function (it) {
+      const tw = it[0].length * 11 + 34; lx -= tw + 20;
+      if (it[1] === 'cur') { rect(s, lx, y + 3, 16, 13, SF.AMP.past); rect(s, lx, y, 16, 3.2, SF.AMP.red); }
+      else rect(s, lx, y, 16, 16, it[1] === 'fut' ? SF.AMP.fut : SF.AMP.past);
+      T(s, it[0], 20, { x: lx + 24, y: y - 6, w: tw, h: 28, color: P.cmuted, font: P.bf, valign: 'middle' });
+    });
+  }
   function chartShapes(s, P, c, x, y, w, h) {
     const it = SF.chartItems(c), n = it.length, type = c.type || 'col';
     const vals = it.map(function (q) { return SF.num(q.value) || 0; }), max = Math.max.apply(null, vals.concat([0])) * 1.12 || 1;
@@ -132,6 +156,8 @@ window.SF = window.SF || {};
     const colr = function (q) { return series ? scol[q.s || 0] || P.cacc : P.cacc; };
     const fv = function (v) { return v === '' || v == null ? '' : String(v).replace('.', ',') + (c.unit === '%' ? '%' : ''); };
     const cur = function (q) { return c.hl !== false && SF.chartKwNum(q.label) === CTX.curKw; };
+    const amp = c.amp !== false && type !== 'kpi' && it.some(function (q) { return SF.chartKwNum(q.label) != null; });
+    const ph = function (q) { return amp ? SF.kwPhase(SF.chartKwNum(q.label), CTX.curKw) : null; };
     const an0 = CTX.an;
     card(s, P, x, y, w, h, { strip: false });
     let top = y + 26;
@@ -160,7 +186,8 @@ window.SF = window.SF || {};
         const ry = oy + j * rh, bh = rh * 0.62, bw = Math.max(2, vals[j] / max * tw), cc = colr(q);
         T(s, q.label || '', 26, { x: L, y: ry, w: lw, h: rh, color: P.cfg, font: P.bf, align: 'right', valign: 'middle', bold: cur(q), extra: { fit: 'shrink' } });
         CTX.an = 'a~' + (400 + j * 90);
-        s.addShape('rect', { x: X(L + lw + 18), y: X(ry + (rh - bh) / 2), w: X(bw), h: X(bh), fill: { color: cc, transparency: cur(q) ? 0 : 25 }, line: cur(q) ? { color: P.cfg, width: 2 } : { type: 'none' } });
+        if (ph(q)) ampBar(s, ph(q), L + lw + 18, ry + (rh - bh) / 2, bw, bh, true, cur(q) ? P.cfg : null);
+        else s.addShape('rect', { x: X(L + lw + 18), y: X(ry + (rh - bh) / 2), w: X(bw), h: X(bh), fill: { color: cc, transparency: cur(q) ? 0 : 25 }, line: cur(q) ? { color: P.cfg, width: 2 } : { type: 'none' } });
         T(s, fv(q.value), 30, { x: L + lw + 18 + bw + 14, y: ry, w: 160, h: rh, color: P.cfg, font: P.hf, valign: 'middle' });
         CTX.an = an0;
       });
@@ -177,10 +204,11 @@ window.SF = window.SF || {};
         CTX.an = 'a~' + (400 + j * 80);
         if (type === 'line') {
           const r = cu ? 13 : 9;
-          s.addShape('ellipse', { x: X(px - r), y: X(py - r), w: X(2 * r), h: X(2 * r), fill: { color: cu ? P.cfg : P.cacc }, line: { color: P.card, width: 2 } });
+          s.addShape('ellipse', { x: X(px - r), y: X(py - r), w: X(2 * r), h: X(2 * r), fill: { color: ph(q) ? (ph(q) === 'fut' ? SF.AMP.fut : ph(q) === 'cur' ? SF.AMP.red : SF.AMP.past) : cu ? P.cfg : P.cacc }, line: cu ? { color: P.cfg, width: 3 } : { color: P.card, width: 2 } });
         } else {
           const bw = slot * 0.62;
-          s.addShape(P.rad > 0 ? 'roundRect' : 'rect', Object.assign({ x: X(px - bw / 2), y: X(py), w: X(bw), h: X(Math.max(2, pb - py)), fill: { color: cc, transparency: cu ? 0 : 25 }, line: cu ? { color: P.cfg, width: 2 } : { type: 'none' } }, P.rad > 0 ? { rectRadius: X(Math.min(P.rad / 4, bw / 2)) } : {}));
+          if (ph(q)) ampBar(s, ph(q), px - bw / 2, py, bw, Math.max(2, pb - py), false, cu ? P.cfg : null);
+          else s.addShape(P.rad > 0 ? 'roundRect' : 'rect', Object.assign({ x: X(px - bw / 2), y: X(py), w: X(bw), h: X(Math.max(2, pb - py)), fill: { color: cc, transparency: cu ? 0 : 25 }, line: cu ? { color: P.cfg, width: 2 } : { type: 'none' } }, P.rad > 0 ? { rectRadius: X(Math.min(P.rad / 4, bw / 2)) } : {}));
         }
         T(s, fv(q.value), vfs, { x: px - slot / 2 - 20, y: py - vfs * 1.5 - 8, w: slot + 40, h: vfs * 1.5, color: P.cfg, font: P.hf, bold: true, align: 'center', valign: 'bottom' });
         T(s, q.label || '', lfs, { x: px - slot / 2 - 20, y: pb + 10, w: slot + 40, h: lfs * 1.4, color: cu ? P.cfg : P.cmuted, font: MONO, bold: cu, align: 'center' });
@@ -188,7 +216,8 @@ window.SF = window.SF || {};
       });
     }
     CTX.an = an0;
-    if (series && c.legend && c.legend.some(Boolean)) {
+    if (amp) ampLegend(s, P, R - (c.title && c.unit && c.unit !== '%' ? 40 + c.unit.length * 13 : 0), y + 34);
+    else if (series && c.legend && c.legend.some(Boolean)) {
       let lx = R;
       c.colors.map(function (col, k) { return k; }).reverse().forEach(function (k) {
         if (!c.legend[k]) return;
@@ -442,9 +471,10 @@ window.SF = window.SF || {};
     lineSh(s, left, base, left + width, base, P.line, 1, { transparency: P.lineT - 20 });
     w.forEach(function (x, j) {
       const v = SF.num(x.value), h = Math.max(3, v / maxV * hmax), bx = x0 + j * (bw + gap), over = cap && v > cap;
-      const isCur = +String(x.kw).replace(/\D/g, '') === curKw;
+      const isCur = +String(x.kw).replace(/\D/g, '') === curKw, ph = d.amp !== false && SF.kwPhase(+String(x.kw).replace(/\D/g, '') || 0, curKw);
       const fill = over ? P.warn : P.acc;
-      s.addShape(P.rad ? 'round2SameRect' : 'rect', Object.assign({ x: X(bx), y: X(base - h), w: X(bw), h: X(h), fill: { color: isCur ? mix(fill, 'FFFFFF', 0.75) : fill, transparency: isCur ? 0 : 35 }, line: isCur ? { color: 'FFFFFF', width: 2 } : { type: 'none' }, objectName: 'bar' + j },
+      if (ph) ampBar(s, ph, bx, base - h, bw, h, false, isCur ? 'FFFFFF' : null);
+      else s.addShape(P.rad ? 'round2SameRect' : 'rect', Object.assign({ x: X(bx), y: X(base - h), w: X(bw), h: X(h), fill: { color: isCur ? mix(fill, 'FFFFFF', 0.75) : fill, transparency: isCur ? 0 : 35 }, line: isCur ? { color: 'FFFFFF', width: 2 } : { type: 'none' }, objectName: 'bar' + j },
         P.rad ? { rectRadius: X(Math.min(14, bw / 3)) } : {}));
       T(s, String(x.value) + (d.unit === '%' ? '%' : ''), 34, { x: bx - 30, y: base - h - 50, w: bw + 60, h: 44, color: P.fg, font: P.hf, align: 'center', bold: isCur });
       T(s, SF.kwLabel(x.kw), 22, { x: bx - 30, y: base + 12, w: bw + 60, h: 32, color: isCur ? P.acc : P.muted, font: MONO, align: 'center', bold: isCur });
@@ -454,6 +484,7 @@ window.SF = window.SF || {};
         T(s, 'AKTUELLE WOCHE', 17, { x: bx + bw / 2 - tw / 2, y: base - h - 96, w: tw, h: 38, color: P.onacc, font: MONO, bold: true, align: 'center', valign: 'middle', extra: { charSpacing: 1.5 } });
       }
     });
+    if (d.amp !== false && w.length) ampLegend(s, P, left + width - 20, 206);
     if (cap) {
       const cy = base - cap / maxV * hmax;
       lineSh(s, left, cy, left + width, cy, P.fg, 1.5, { dashType: 'dash', transparency: 40 });
@@ -549,10 +580,13 @@ window.SF = window.SF || {};
         icon(s, ctx, g.icon || 'users', acc, cx + 24, cy + 26, is);
         const nf = (rows >= 3 ? 64 : 72) * sn, lf = (rows >= 3 ? 29 : 32) * sz;
         T(s, c + '×', nf, { x: cx + 44 + is, y: cy + 18, w: cw - is - 70, h: nf * 1.15, color: P.cfg, font: P.hf, bold: true, extra: { fit: 'shrink' } });
-        const ly = 22 + nf * 1.15, lh = Math.max(lf * 1.3, Math.min(lf * 2.4, ch - (g.note ? 64 : 40) - ly - 6));
+        const ly = 22 + nf * 1.15, lh = Math.max(lf * 1.3, Math.min(lf * 2.4, ch - (g.note ? 44 : 16) - ly));
         T(s, g.label, lf, { x: cx + 44 + is, y: cy + ly, w: cw - is - 70, h: lh, color: P.cfg, font: P.bf, extra: { fit: 'shrink' } });
-        const py = cy + ch - (g.note ? 64 : 40);
-        people(s, P, cx + 24, py, cw - 48, c, 24, acc, false);
+        /* Personen-Punkte rechts neben der Zahl, damit sie nie abgeschnitten werden */
+        const nx = cx + 44 + is + (String(c).length * 0.62 + 0.55) * nf + 22, pr = cx + cw - 24, pw2 = rows >= 3 ? 17 : 19, step = pw2 + 8;
+        const perRow = Math.max(1, Math.floor((pr - nx) / step)), m = Math.min(c, 24), pl = Math.min(m, perRow), prow = Math.ceil(m / perRow);
+        const ph2 = Math.round(pw2 * 1.52), py = cy + 18 + (nf * 1.15 - (prow * (ph2 + 7) - 7)) / 2;
+        for (let k = 0; k < m; k++) s.addShape('roundRect', { x: X(pr - pl * step + 8 + (k % perRow) * step), y: X(py + Math.floor(k / perRow) * (ph2 + 7)), w: X(pw2), h: X(ph2), rectRadius: X(pw2 / 2), fill: { color: acc, transparency: 10 }, line: { type: 'none' } });
         if (g.note) T(s, g.note, 20, { x: cx + 24, y: cy + ch - 36, w: cw - 48, h: 28, color: P.cmuted, font: P.bf });
       }
     });

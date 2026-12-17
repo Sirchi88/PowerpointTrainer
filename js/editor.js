@@ -92,6 +92,11 @@
     const el = h('label', { class: 'switch' }, h('input', { type: 'checkbox', checked: !!obj[key], onchange: function (e) { obj[key] = e.target.checked; changed(structural !== false); if (structural !== false) renderEditor(); } }), h('i'), label ? h('span', { text: label }) : null);
     return el;
   }
+  /* Ampel nach KW (Standard: an) */
+  function ampSwitch(obj, curKw, live) {
+    return h('label', { class: 'switch' }, h('input', { type: 'checkbox', checked: obj.amp !== false, onchange: function (e) { obj.amp = e.target.checked; if (!live) changed(false); } }), h('i'),
+      h('span', { text: 'Ampel-Farben: vergangene KW grün · aktuelle KW ' + curKw + ' 80 % grün / 20 % rot · kommende KW gelb' }));
+  }
   function iconBtn(name, title, fn, cls) { return h('button', { class: 'ib ' + (cls || ''), title: title, html: cls === 'up' ? '▲' : cls === 'down' ? '▼' : SF.icon(name), onclick: function (e) { e.stopPropagation(); fn(e); } }); }
   function focusEnd(el) { el.focus(); const r = document.createRange(); r.selectNodeContents(el); r.collapse(false); const sel = getSelection(); sel.removeAllRanges(); sel.addRange(r); }
   function move(arr, i, d) { const j = i + d; if (j < 0 || j >= arr.length) return false; const t = arr[i]; arr[i] = arr[j]; arr[j] = t; return true; }
@@ -552,6 +557,7 @@
     card.appendChild(h('div', { class: 'grid3' }, field('Überschrift', input(d, 'title', { placeholder: 'Auslastung' })),
       field('Einheit (Y-Achse)', input(d, 'unit', { placeholder: 'Vorgänge' })),
       field('Kapazitätslinie (optional)', input(d, 'capacity', { type: 'number', placeholder: 'leer = keine' }))));
+    card.appendChild(h('div', { class: 'shotsw' }, ampSwitch(d, curKw)));
     const weeks = h('div', { class: 'weeks' });
     function drawWeeks() {
       weeks.innerHTML = '';
@@ -666,7 +672,7 @@
     const unit = h('input', { type: 'text', class: 'num', value: st.unit || '', placeholder: 'Einheit', style: 'width:90px' });
     unit.addEventListener('input', function () { st.unit = unit.value.trim(); });
     const hl = h('label', { class: 'switch' }, h('input', { type: 'checkbox', checked: st.hl !== false, onchange: function (e) { st.hl = e.target.checked; } }), h('i'), h('span', { text: 'aktuelle KW ' + curKw + ' hervorheben' }));
-    const look = weeksMode ? null : h('div', { class: 'clook' }, h('div', { class: 'btnrow' }, h('span', { class: 'fl', text: 'Darstellung' }), typeSel, title, unit), hl);
+    const look = weeksMode ? null : h('div', { class: 'clook' }, h('div', { class: 'btnrow' }, h('span', { class: 'fl', text: 'Darstellung' }), typeSel, title, unit), hl, ampSwitch(st, curKw, true));
 
     SF.readChart(img.src).then(function (res) {
       bars = res.bars;
@@ -702,7 +708,7 @@
         opts.onApply(use.map(function (it) { return { kw: it.label, value: it.value }; }));
         toast(use.length + ' Werte übernommen');
       } else {
-        img.chart = { type: st.type, title: st.title, unit: st.unit, hl: st.hl, colors: st.colors, legend: st.legend,
+        img.chart = { type: st.type, title: st.title, unit: st.unit, hl: st.hl, amp: st.amp !== false, colors: st.colors, legend: st.legend,
           items: st.items.map(function (it) { return { b: it.b, label: it.label, value: it.value, on: it.on !== false, src: it.src, s: it.s || 0 }; }) };
         img.asChart = true; opts.onApply && opts.onApply();
         toast('Diagramm im Folien-Stil übernommen');
