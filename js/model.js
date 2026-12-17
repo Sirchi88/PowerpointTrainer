@@ -345,7 +345,9 @@ SF.buildSlides = function (sf, settings) {
   const cover = fx('cover'), agenda = fx('agenda'), end = fx('end');
   const secs = sf.sections.filter(function (s) { return s.enabled && !SF.isFixed(s); });
   slides.push({ type: 'title', sf: sf, sec: cover });
-  if (agenda && agenda.enabled && secs.length > 1) slides.push({ type: 'agenda', secs: secs, sec: agenda });
+  /* Zusätzliche Agenda-Punkte ohne eigene Folie (z. B. „Persönliche Worte“) */
+  const agx = agenda && agenda.data && Array.isArray(agenda.data.items) ? agenda.data.items.filter(function (x) { return (x.title || '').trim(); }).map(function (x) { return { title: x.title, subtitle: x.sub || '', icon: x.icon || 'heart', extra: true }; }) : [];
+  if (agenda && agenda.enabled && secs.length + agx.length > 1) slides.push({ type: 'agenda', secs: secs.concat(agx), sec: agenda });
   secs.forEach(function (s, i) {
     const base = { sec: s, num: i + 1, total: secs.length };
     const add = function (o) { slides.push(Object.assign(o, base)); };

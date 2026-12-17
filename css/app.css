@@ -412,3 +412,4 @@ button.hint{border-color:var(--ui-warn);color:var(--ui-warn);animation:hintp 1.6
 .crow .ptbtns{flex-direction:row;display:flex;gap:2px}
 .szbox{margin:12px 0;padding:10px 12px;border:1px solid var(--ui-line);border-radius:10px;display:flex;flex-direction:column;gap:6px}
 .szbox .fsrow{grid-template-columns:150px 1fr 50px;font-size:13px}
+.agx .agxn{font-family:var(--mono,monospace);opacity:.7;min-width:24px}.agx>input:nth-of-type(2){flex:.8}
