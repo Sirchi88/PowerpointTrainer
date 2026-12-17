@@ -324,6 +324,11 @@ SF.THEMES = { blueprint: 'Blueprint', tiefblau: 'Tiefblau' };
     return h + calloutHTML(p.callout, 9);
   };
 
+  /* Screenshot als eigene Folie (z. B. Dashboard ohne eingetippte Zahlen) */
+  R.shot = function (sl) {
+    return head(sl, '', sl.title, sl.icon) + '<div class="body solo">' + SF.shotHTML(sl.img, 1680, 740, 0, 0.6) + '</div>';
+  };
+
   R.end = function (sl, st, sf) {
     const d = (sl.sec && sl.sec.data) || SF.defaultData('end'), xm = sf.xmas;
     const title = d.title || (xm ? 'Frohe Weihnachten & danke für ' + sf.date.slice(0, 4) + '!' : (st.endTitle || 'Danke für eure Aufmerksamkeit'));
