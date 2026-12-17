@@ -151,7 +151,7 @@ window.SF = window.SF || {};
     const top = ctx.sf.xmas ? 72 : 54, sec = sl.sec;
     s.addText(String(sl.num || 0).padStart(2, '0'), { x: X(110), y: X(top + 22), w: X(70), h: X(52), fontSize: PT(26), fontFace: MONO, color: P.acc, align: 'center', valign: 'middle', margin: 0, line: { color: P.line, width: 1, transparency: P.lineT }, objectName: '!!hnum' });
     icon(s, ctx, ic || sec.icon, P.acc, 204, top + 16, 64, { objectName: '!!hico' });
-    H(s, P, title || sec.title, 54, { x: 292, y: sub ? top + 2 : top + 16, w: 1180, h: 66, color: P.fg, valign: 'middle', extra: { objectName: '!!htitle' } });
+    H(s, P, title || sec.title, 54 * ctx.fs.head, { x: 292, y: sub ? top + 2 : top + 16, w: 1180, h: 66, color: P.fg, valign: 'middle', extra: { objectName: '!!htitle' } });
     if (sub) T(s, sub, 28, { x: 292, y: top + 68, w: 1180, h: 38, color: P.muted, font: P.bf });
   }
   /* formatierter Text (HTML) -> PptxGenJS-Textläufe */
@@ -184,15 +184,16 @@ window.SF = window.SF || {};
     return z * 1.0 + (ttl ? approxLines(ttl, z * 0.72, iw) * z * 0.72 * 1.25 : 0) + (txt ? approxLines(txt, z, iw) * z * 1.22 : 0) + (sub ? approxLines(sub, z * 0.62, iw) * z * 0.62 * 1.3 + 6 : 0);
   }
   /* Punkte als Karten; Schrift passt sich an den Platz an (und an den Größen-Regler) */
-  function pointsBlock(s, P, ctx, pts, x, y, w, maxH, scale) {
-    const sizes = [52, 44, 38, 33, 28, 24, 21].map(function (v) { return v * (scale || 1); });
+  function pointsBlock(s, P, ctx, pts, x, y, w, maxH, scale, t0) {
+    const sizes = [52, 44, 38, 33, 28, 24, 21].map(function (v) { return v * (scale || 1) * ctx.fs.text; });
     let z = sizes[sizes.length - 1];
     for (let i = 0; i < sizes.length; i++) {
       let tot = 0; pts.forEach(function (p) { tot += ptHeight(p, sizes[i], w) + 20; });
       if (tot <= maxH) { z = sizes[i]; break; }
     }
     let cy = y;
-    pts.forEach(function (p) {
+    pts.forEach(function (p, k) {
+      ctx.an = 'a~' + Math.round((t0 == null ? 350 : t0) + k * ctx.ptst);
       const h = ptHeight(p, z, w), col = markColor(P, p.mark);
       card(s, P, x, cy, w, h, { acc: col });
       const glyph = p.mark === 'warn' ? '!' : p.mark === 'ok' ? '✓' : p.mark === 'info' ? 'i' : '→';
@@ -203,12 +204,13 @@ window.SF = window.SF || {};
       } else T(s, glyph, z * 0.95, { x: gx, y: gy - z * 0.05, w: z * 1.2, h: z * 1.2, color: col, bold: true, font: P.bf });
       const runs = [];
       const ttl = (p.title || '').trim(), txt = SF.plain(p.text).trim(), sub = SF.plain(p.sub).trim();
-      if (ttl) runs.push({ text: ttl.toUpperCase(), options: { fontSize: PT(z * 0.72), color: P.cacc, bold: true, fontFace: P.hf, charSpacing: 1.5, breakLine: !!(txt || sub) } });
+      if (ttl) runs.push({ text: ttl.toUpperCase(), options: { fontSize: PT(z * 0.72 * ctx.fs.ptHead), color: P.cacc, bold: true, fontFace: P.hf, charSpacing: 1.5, breakLine: !!(txt || sub) } });
       if (txt) { const tr = htmlRuns(p.text, { fontSize: PT(z), color: P.cfg, fontFace: P.bf, onCard: true }, P); if (sub && tr.length) tr[tr.length - 1].options.breakLine = true; Array.prototype.push.apply(runs, tr); }
       if (sub) Array.prototype.push.apply(runs, htmlRuns(p.sub, { fontSize: PT(z * 0.62), color: P.cmuted, fontFace: P.bf, onCard: true }, P));
       s.addText(runs, { x: X(x + z * 1.75 + (P.strip ? 10 : 0)), y: X(cy + z * 0.5), w: X(w - z * 2.1), h: X(h - z * 0.9), valign: 'top', margin: 0, lineSpacingMultiple: 1.02 });
       cy += h + 20;
     });
+    ctx.an = null;
     return cy;
   }
 
@@ -226,7 +228,7 @@ window.SF = window.SF || {};
       T(s, tag, 26, { x: 174, y: 170, w: tw - 60, h: 48, color: P.onacc, font: P.hf, valign: 'middle' });
     }
     const tsz = title.length <= 10 ? 170 : title.length <= 15 ? 130 : 100;
-    H(s, P, title, tsz, { x: 112, y: 296, w: 1150, h: 210, color: P.fg, valign: 'middle', extra: { objectName: '!!htitle' } });
+    H(s, P, title, tsz * ctx.fs.title, { x: 112, y: 296, w: 1150, h: 210, color: P.fg, valign: 'middle', extra: { objectName: '!!htitle' } });
     lineSh(s, 120, 548, 440, 548, P.acc, 1); lineSh(s, 600, 548, 880, 548, P.acc, 1);
     lineSh(s, 120, 537, 120, 559, P.acc, 1); lineSh(s, 880, 537, 880, 559, P.acc, 1);
     T(s, 'KW ' + String(kw).padStart(2, '0'), 28, { x: 440, y: 530, w: 160, h: 38, color: P.acc, font: MONO, align: 'center' });
@@ -280,6 +282,7 @@ window.SF = window.SF || {};
     const cw = (1700 - gap * (cols - 1)) / cols, ch = Math.min(240, (760 - gap * (rows - 1)) / rows);
     sl.secs.forEach(function (sec, j) {
       const cx = 110 + (j % cols) * (cw + gap), cy = 215 + Math.floor(j / cols) * (ch + gap);
+      ctx.an = 'a~' + (200 + j * 120);
       card(s, P, cx, cy, cw, ch, { strip: 'top' });
       T(s, String(j + 1).padStart(2, '0'), 44, { x: cx + 30, y: cy + 24, w: 140, h: 54, color: P.cacc, font: MONO });
       icon(s, ctx, sec.icon, P.cacc, cx + cw - 90, cy + 26, 58);
@@ -294,7 +297,7 @@ window.SF = window.SF || {};
       outline: { size: 1.5, color: P.acc }, objectName: '!!hnum' });
     icon(s, ctx, sec.icon, P.acc, 1270, 170, 480, { objectName: '!!hico' });
     T(s, ('Kapitel ' + sl.num + ' von ' + sl.total).toUpperCase(), 24, { x: 120, y: 640, w: 900, h: 36, color: P.acc, font: MONO, extra: { charSpacing: 6 } });
-    H(s, P, sec.title, sec.title.length > 32 ? 84 : sec.title.length > 22 ? 104 : 126, { x: 112, y: 684, w: 1700, h: 156, color: P.fg, valign: 'top', extra: { objectName: '!!htitle' } });
+    H(s, P, sec.title, (sec.title.length > 32 ? 84 : sec.title.length > 22 ? 104 : 126) * ctx.fs.title, { x: 112, y: 684, w: 1700, h: 156, color: P.fg, valign: 'top', extra: { objectName: '!!htitle' } });
     if (sec.subtitle) T(s, sec.subtitle, 36, { x: 120, y: 846, w: 1600, h: 48, color: P.muted, font: P.bf });
     const gap = 12, sw = (1680 - gap * (sl.total - 1)) / sl.total;
     for (let j = 1; j <= sl.total; j++) {
@@ -313,6 +316,7 @@ window.SF = window.SF || {};
       const cx = 110 + (j % cols) * (cw + gap), cy = 215 + Math.floor(j / cols) * (ch + gap);
       const pct = SF.prodPct(x), col = pct == null ? P.cmuted : pct >= 95 ? P.cok : pct >= 85 ? P.cwarn : P.cbad;
       const plan = SF.num(x.plan), done = SF.num(x.done), open = plan != null && done != null ? Math.max(0, plan - done) : null;
+      ctx.an = 'a~' + (250 + j * 350);
       card(s, P, cx, cy, cw, ch, { strip: 'top' });
       const rd = tall ? (cols === 1 ? 300 : 230) : 170, rx = cx + 40 + rd / 2, ry = cy + 44 + rd / 2;
       ring(s, P, rx, ry, rd, pct || 0, col, P.cmuted);
@@ -337,6 +341,7 @@ window.SF = window.SF || {};
         s.addText(htmlRuns(x.note, { fontSize: PT(tall ? 32 : 26), color: P.cfg, fontFace: P.bf, onCard: true }, P), { x: X(cx + 34), y: X(ny + 40), w: X(cw - 68), h: X(Math.max(40, cy + ch - ny - 60)), margin: 0, valign: 'top' });
       }
     });
+    ctx.an = null;
   };
 
   /* Dashboard / Auslastung als Säulendiagramm */
@@ -371,8 +376,8 @@ window.SF = window.SF || {};
     }
     if (notes.length) {
       const ny = base + 80, avail = 990 - ny;
-      if (notes.length > 2) { const half = Math.ceil(notes.length / 2); pointsBlock(s, P, ctx, notes.slice(0, half), 110, ny, 835, avail, 0.8); pointsBlock(s, P, ctx, notes.slice(half), 975, ny, 835, avail, 0.8); }
-      else pointsBlock(s, P, ctx, notes, 110, ny, 1700, avail, 0.85);
+      if (notes.length > 2) { const half = Math.ceil(notes.length / 2); pointsBlock(s, P, ctx, notes.slice(0, half), 110, ny, 835, avail, 0.8, 1700); pointsBlock(s, P, ctx, notes.slice(half), 975, ny, 835, avail, 0.8, 1700 + half * ctx.ptst); }
+      else pointsBlock(s, P, ctx, notes, 110, ny, 1700, avail, 0.85, 1700);
     }
   };
 
@@ -389,6 +394,7 @@ window.SF = window.SF || {};
     let bottom = 205;
     gs.forEach(function (x, gi) {
       const cx = 110 + gi * (cw + gap), cy = 205, ch = 130 + x.rows.length * rh;
+      ctx.an = 'a~' + (250 + gi * 400);
       bottom = Math.max(bottom, cy + ch);
       card(s, P, cx, cy, cw, ch, { strip: 'top' });
       icon(s, ctx, x.g.icon || (gi ? 'next' : 'list'), P.cacc, cx + 30, cy + 28, 44);
@@ -407,6 +413,7 @@ window.SF = window.SF || {};
         s.addText(runs, { x: X(cx + cw * 0.5), y: X(ry), w: X(cw * 0.5 - 30), h: X(rh), margin: 0, valign: 'middle' });
       });
     });
+    ctx.an = ex ? 'a~' + (250 + gs.length * 400) : null;
     if (ex) {
       const y = bottom + 30, h = Math.max(140, 985 - y);
       card(s, P, 110, y, 1700, h, { strip: 'top' });
@@ -414,6 +421,7 @@ window.SF = window.SF || {};
       H(s, P, d.extra.title, 34, { x: 198, y: y + 24, w: 1500, h: 52, color: P.cfg, valign: 'middle' });
       s.addText(htmlRuns(d.extra.text, { fontSize: PT(28), color: P.cfg, fontFace: P.bf, onCard: true }, P), { x: X(140), y: X(y + 90), w: X(1640), h: X(h - 110), margin: 0, valign: 'top', fit: 'shrink' });
     }
+    ctx.an = null;
   };
 
   /* Personalstatus Eigen / Extern */
@@ -431,6 +439,7 @@ window.SF = window.SF || {};
     gs.forEach(function (g, j) {
       const cx = 110 + (j % cols) * (cw + gap), cy = y0 + Math.floor(j / cols) * (ch + gap), c = SF.num(g.count);
       const acc = g.flag ? P.cwarn : P.cacc;
+      ctx.an = 'a~' + (200 + j * 140);
       card(s, P, cx, cy, cw, ch, { strip: 'top', acc: acc, ring: g.flag ? P.cwarn : null });
       if (big) {
         icon(s, ctx, g.icon || 'users', acc, cx + 34, cy + 40, 120);
@@ -448,6 +457,7 @@ window.SF = window.SF || {};
         if (g.note) T(s, g.note, 20, { x: cx + 24, y: cy + ch - 36, w: cw - 48, h: 28, color: P.cmuted, font: P.bf });
       }
     });
+    ctx.an = 'a~' + (200 + n * 140);
     const ty = 1080 - 230, sumW = 520;
     if (notes) {
       card(s, P, 110, ty, 1700, 150);
@@ -456,6 +466,7 @@ window.SF = window.SF || {};
     } else card(s, P, 1810 - sumW, ty, sumW, 150);
     T(s, 'Gesamte Mitarbeiterzahl', 28, { x: 1810 - sumW + 30, y: ty, w: 300, h: 150, color: P.cfg, font: P.bf, valign: 'middle' });
     T(s, String(tot), 88, { x: 1810 - 190, y: ty, w: 160, h: 150, color: P.cacc, font: P.hf, bold: true, align: 'right', valign: 'middle' });
+    ctx.an = null;
   };
 
   R.kpi = function (s, sl, sf, P, ctx) {
@@ -496,6 +507,7 @@ window.SF = window.SF || {};
     const n = it.length, gap = n > 6 ? 12 : 18, rh = Math.min(120, (760 - gap * (n - 1)) / Math.max(n, 1));
     it.forEach(function (x, j) {
       const y = 205 + j * (rh + gap), st = x.status || 'ok';
+      ctx.an = 'a~' + (400 + j * 300);
       card(s, P, 650, y, 1160, rh, { acc: col[st] });
       ['bad', 'warn', 'ok'].forEach(function (k, i) {
         const ls = Math.min(30, rh * 0.26);
@@ -505,6 +517,7 @@ window.SF = window.SF || {};
       if (x.note) runs.push({ text: x.note, options: { fontSize: PT(Math.min(24, rh * 0.24)), color: P.cmuted, fontFace: P.bf } });
       s.addText(runs, { x: X(830), y: X(y), w: X(950), h: X(rh), margin: 0, valign: 'middle' });
     });
+    ctx.an = null;
   };
 
   R.improve = function (s, sl, sf, P, ctx) {
@@ -534,7 +547,7 @@ window.SF = window.SF || {};
     head(s, sl, P, ctx, '', p.heading || sl.sec.title);
     const tw = Math.round(sp * 1640), iw = 1640 - tw;
     if (L.kind === 'text') {
-      if (L.pts.length > 6) { const half = Math.ceil(L.pts.length / 2); pointsBlock(s, P, ctx, L.pts.slice(0, half), 110, top, 830, H0, ts); pointsBlock(s, P, ctx, L.pts.slice(half), 980, top, 830, H0, ts); }
+      if (L.pts.length > 6) { const half = Math.ceil(L.pts.length / 2); pointsBlock(s, P, ctx, L.pts.slice(0, half), 110, top, 830, H0, ts); pointsBlock(s, P, ctx, L.pts.slice(half), 980, top, 830, H0, ts, 350 + half * ctx.ptst); }
       else pointsBlock(s, P, ctx, L.pts, 110, top, 1580, H0, ts);
     } else if (L.kind === 'split' || L.kind === 'splitmulti') {
       pointsBlock(s, P, ctx, L.pts, 110, top, tw, H0, ts);
@@ -569,25 +582,40 @@ window.SF = window.SF || {};
   /* ---------- Morph-Übergänge + Weihnachtsmann-Animation in die Datei schreiben ---------- */
   const MORPH = '<mc:AlternateContent xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"><mc:Choice xmlns:p159="http://schemas.microsoft.com/office/powerpoint/2015/09/main" Requires="p159"><p:transition xmlns:p14="http://schemas.microsoft.com/office/powerpoint/2010/main" spd="slow" p14:dur="1000"><p159:morph option="byObject"/></p:transition></mc:Choice><mc:Fallback><p:transition spd="slow"><p:fade/></p:transition></mc:Fallback></mc:AlternateContent>';
 
-  /* Einfliegen von unten (automatisch), kurz stehen bleiben, nach unten wieder rausfliegen */
-  function santaTiming(id) {
-    const tgt = '<p:tgtEl><p:spTgt spid="' + id + '"/></p:tgtEl>';
-    const vis = function (cid, delay, val) { return '<p:set><p:cBhvr><p:cTn id="' + cid + '" dur="1" fill="hold"><p:stCondLst><p:cond delay="' + delay + '"/></p:stCondLst></p:cTn>' + tgt + '<p:attrNameLst><p:attrName>style.visibility</p:attrName></p:attrNameLst></p:cBhvr><p:to><p:strVal val="' + val + '"/></p:to></p:set>'; };
-    const anim = function (cid, attr, from, to) { return '<p:anim calcmode="lin" valueType="num"><p:cBhvr additive="base"><p:cTn id="' + cid + '" dur="800" fill="hold"/>' + tgt + '<p:attrNameLst><p:attrName>' + attr + '</p:attrName></p:attrNameLst></p:cBhvr><p:tavLst><p:tav tm="0"><p:val><p:strVal val="' + from + '"/></p:val></p:tav><p:tav tm="100000"><p:val><p:strVal val="' + to + '"/></p:val></p:tav></p:tavLst></p:anim>'; };
+  /* Animationen beim Folienstart (ohne Klick): Elemente steigen nacheinander weich auf,
+     der Weihnachtsmann fliegt von unten rein und wieder raus. */
+  function timingXml(effects) {
+    let id = 4;
+    const tgt = function (sp) { return '<p:tgtEl><p:spTgt spid="' + sp + '"/></p:tgtEl>'; };
+    const vis = function (sp, delay, val) { return '<p:set><p:cBhvr><p:cTn id="' + (id++) + '" dur="1" fill="hold"><p:stCondLst><p:cond delay="' + delay + '"/></p:stCondLst></p:cTn>' + tgt(sp) + '<p:attrNameLst><p:attrName>style.visibility</p:attrName></p:attrNameLst></p:cBhvr><p:to><p:strVal val="' + val + '"/></p:to></p:set>'; };
+    const anim = function (sp, attr, from, to, dur, dec) { return '<p:anim calcmode="lin" valueType="num"><p:cBhvr additive="base"><p:cTn id="' + (id++) + '" dur="' + dur + '"' + (dec ? ' decel="100000"' : '') + ' fill="hold"/>' + tgt(sp) + '<p:attrNameLst><p:attrName>' + attr + '</p:attrName></p:attrNameLst></p:cBhvr><p:tavLst><p:tav tm="0"><p:val><p:strVal val="' + from + '"/></p:val></p:tav><p:tav tm="100000"><p:val><p:strVal val="' + to + '"/></p:val></p:tav></p:tavLst></p:anim>'; };
+    const fade = function (sp, dur) { return '<p:animEffect transition="in" filter="fade"><p:cBhvr><p:cTn id="' + (id++) + '" dur="' + dur + '"/>' + tgt(sp) + '</p:cBhvr></p:animEffect>'; };
+    effects.sort(function (x, y) { return x.delay - y.delay; });
+    const items = effects.map(function (e, i) {
+      const node = i === 0 ? 'afterEffect' : 'withEffect';
+      let inner, preset;
+      if (e.type === 'rise') { preset = 'presetID="42" presetClass="entr" presetSubtype="0"'; inner = vis(e.id, 0, 'visible') + fade(e.id, 700) + anim(e.id, 'ppt_x', '#ppt_x', '#ppt_x', 700, true) + anim(e.id, 'ppt_y', '#ppt_y+.04', '#ppt_y', 700, true); }
+      else if (e.type === 'flyin') { preset = 'presetID="2" presetClass="entr" presetSubtype="4"'; inner = vis(e.id, 0, 'visible') + anim(e.id, 'ppt_x', '#ppt_x', '#ppt_x', 800) + anim(e.id, 'ppt_y', '1+#ppt_h/2', '#ppt_y', 800); }
+      else { preset = 'presetID="2" presetClass="exit" presetSubtype="4"'; inner = anim(e.id, 'ppt_x', '#ppt_x', '#ppt_x', 800) + anim(e.id, 'ppt_y', '#ppt_y', '1+#ppt_h/2', 800) + vis(e.id, 799, 'hidden'); }
+      const cid = id++;
+      return '<p:par><p:cTn id="' + cid + '" ' + preset + ' fill="hold" nodeType="' + node + '"><p:stCondLst><p:cond delay="' + e.delay + '"/></p:stCondLst><p:childTnLst>' + inner + '</p:childTnLst></p:cTn></p:par>';
+    }).join('');
     return '<p:timing><p:tnLst><p:par><p:cTn id="1" dur="indefinite" restart="never" nodeType="tmRoot"><p:childTnLst>' +
       '<p:seq concurrent="1" nextAc="seek"><p:cTn id="2" dur="indefinite" nodeType="mainSeq"><p:childTnLst>' +
       '<p:par><p:cTn id="3" fill="hold"><p:stCondLst><p:cond delay="indefinite"/><p:cond evt="onBegin" delay="0"><p:tn val="2"/></p:cond></p:stCondLst><p:childTnLst>' +
-      '<p:par><p:cTn id="4" fill="hold"><p:stCondLst><p:cond delay="0"/></p:stCondLst><p:childTnLst>' +
-      '<p:par><p:cTn id="5" presetID="2" presetClass="entr" presetSubtype="4" fill="hold" nodeType="afterEffect"><p:stCondLst><p:cond delay="1000"/></p:stCondLst><p:childTnLst>' +
-      vis(6, 0, 'visible') + anim(7, 'ppt_x', '#ppt_x', '#ppt_x') + anim(8, 'ppt_y', '1+#ppt_h/2', '#ppt_y') +
-      '</p:childTnLst></p:cTn></p:par></p:childTnLst></p:cTn></p:par>' +
-      '<p:par><p:cTn id="9" fill="hold"><p:stCondLst><p:cond delay="1800"/></p:stCondLst><p:childTnLst>' +
-      '<p:par><p:cTn id="10" presetID="2" presetClass="exit" presetSubtype="4" fill="hold" nodeType="afterEffect"><p:stCondLst><p:cond delay="3500"/></p:stCondLst><p:childTnLst>' +
-      anim(11, 'ppt_x', '#ppt_x', '#ppt_x') + anim(12, 'ppt_y', '#ppt_y', '1+#ppt_h/2') + vis(13, 799, 'hidden') +
-      '</p:childTnLst></p:cTn></p:par></p:childTnLst></p:cTn></p:par>' +
+      '<p:par><p:cTn id="' + (id++) + '" fill="hold"><p:stCondLst><p:cond delay="0"/></p:stCondLst><p:childTnLst>' + items + '</p:childTnLst></p:cTn></p:par>' +
       '</p:childTnLst></p:cTn></p:par>' +
       '</p:childTnLst></p:cTn><p:prevCondLst><p:cond evt="onPrev" delay="0"><p:tgtEl><p:sldTgt/></p:tgtEl></p:cond></p:prevCondLst><p:nextCondLst><p:cond evt="onNext" delay="0"><p:tgtEl><p:sldTgt/></p:tgtEl></p:cond></p:nextCondLst></p:seq>' +
       '</p:childTnLst></p:cTn></p:par></p:tnLst></p:timing>';
+  }
+  function slideEffects(xml) {
+    const eff = [], re = /<p:cNvPr id="(\d+)" name="([^"]+)"/g; let m;
+    while ((m = re.exec(xml))) {
+      const nm = m[2];
+      if (nm === 'Weihnachtsmann') { eff.push({ id: m[1], delay: 1000, type: 'flyin' }); eff.push({ id: m[1], delay: 5300, type: 'flyout' }); }
+      else if (nm.indexOf('a~') === 0) eff.push({ id: m[1], delay: +nm.split('~')[1] || 0, type: 'rise' });
+    }
+    return eff;
   }
 
   function addTransitions(buf, adv) {
@@ -600,8 +628,8 @@ window.SF = window.SF || {};
           let tr = MORPH;
           const n = +f.match(/slide(\d+)\.xml/)[1];
           if (adv[n]) tr = tr.split('<p:transition ').join('<p:transition advTm="' + adv[n] + '" ');
-          const m = xml.match(/<p:cNvPr id="(\d+)" name="Weihnachtsmann"/);
-          if (m) tr += santaTiming(m[1]);
+          const eff = slideEffects(xml);
+          if (eff.length) tr += timingXml(eff);
           const out = xml.indexOf('</p:clrMapOvr>') >= 0 ? xml.replace('</p:clrMapOvr>', '</p:clrMapOvr>' + tr) : xml.replace('</p:cSld>', '</p:cSld>' + tr);
           z.file(f, out);
         });
@@ -628,7 +656,9 @@ window.SF = window.SF || {};
   SF.exportPptx = function (sf, st) {
     const P = palette(sf);
     const slides = SF.buildSlides(sf, st);
-    const ctx = { sf: sf, st: st, bg: background(sf, P), iconCache: {} };
+    const fs = sf.fs || {}, stg = st.ptStagger != null ? +st.ptStagger : 0.9;
+    const ctx = { sf: sf, st: st, bg: background(sf, P), iconCache: {}, seq: 0, an: null, ptst: Math.round(stg * 1000),
+      fs: { head: +fs.head || 1, ptHead: +fs.ptHead || 1, text: +fs.text || 1, title: +fs.title || 1 } };
     ctx.ic = function (n, c) { return ctx.iconCache[n + c] || ctx.iconCache[(SF.ICONS[n] ? 'info' : 'info') + c]; };
     const colors = [P.acc, P.cacc, P.cwarn, P.cok, P.onacc].filter(function (c, i, a) { return a.indexOf(c) === i; });
     const jobs = [];
@@ -643,8 +673,15 @@ window.SF = window.SF || {};
       pptx.defineSlideMaster({ title: 'SHOPFLOOR', background: { data: ctx.bg } });
       slides.forEach(function (sl) {
         const s = pptx.addSlide({ masterName: 'SHOPFLOOR' });
+        // Elemente, die nacheinander erscheinen sollen, bekommen einen Namen „a~<Verzögerung ms>~<Nr>“
+        ['addShape', 'addText', 'addImage'].forEach(function (m) {
+          const f = s[m].bind(s);
+          s[m] = function (a, b) { const o = m === 'addImage' ? a : b; if (ctx.an && o && !o.objectName) o.objectName = ctx.an + '~' + (ctx.seq++); return f(a, b); };
+        });
+        ctx.an = null;
         frame(s, sl, sf, P, ctx);
         R[sl.type](s, sl, sf, P, ctx);
+        ctx.an = null;
         if (sl.type === 'page' && SF.plain(sl.page.callout).trim()) s.addNotes(SF.plain(sl.page.callout));
       });
       return pptx.write({ outputType: 'arraybuffer' });

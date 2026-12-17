@@ -379,3 +379,8 @@ button.on{border-color:var(--ui-acc);color:var(--ui-acc)}
   .fmtbar{top:-34px}
   .fmtbar button{width:34px;height:30px}
 }
+.fsbox{margin-top:10px;border-top:1px solid var(--ui-line);padding-top:8px}
+.fsbox summary{cursor:pointer;font-size:12.5px;color:var(--ui-acc);font-weight:600;padding:4px 0}
+.fsrow{display:grid;grid-template-columns:1fr 90px 44px;gap:6px;align-items:center;font-size:12.5px;margin:6px 0}
+.fsrow input[type=range]{padding:0;accent-color:var(--ui-acc)}
+.fsrow .rv{font-family:var(--ui-mono);font-size:11.5px;text-align:right}
