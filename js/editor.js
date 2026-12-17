@@ -260,7 +260,6 @@
             iconBtn('trend', 'Nach unten', function () { mv(1); }, 'down'),
             h('button', { class: 'small ghost danger', text: 'Löschen', onclick: function () { if (confirm('Themenblock „' + s.title + '“ löschen?')) { sf.sections.splice(idx, 1); ui.secId = null; changed(true); renderEditor(); } } }))))));
 
-    if (s.kind === 'auslastung') { box.appendChild(editProd(s, sf)); box.appendChild(editChart(s, sf)); }
     if (s.kind === 'projekte') box.appendChild(editProjekte(s));
     if (s.kind === 'personal') { box.appendChild(editStaff(s, 'eigen')); box.appendChild(editStaff(s, 'extern')); box.appendChild(editKpi(s)); }
     if (s.kind === 'verbesserung') box.appendChild(editVerbesserung(s));
@@ -272,6 +271,25 @@
       box.appendChild(h('div', { class: 'ideas' }, h('span', { class: 'il', text: 'Ideen:' }), ideas.map(function (t) {
         return h('button', { class: 'chip', text: '+ ' + t, onclick: function () { const p = s.pages[s.pages.length - 1] || (s.pages.push(SF.newPage()), s.pages[0]); p.points.push(SF.newPoint(t)); ui.pageId = p.id; changed(true); renderEditor(); } });
       })));
+    }
+
+    // Wochenprogramm: alle Folien in frei wählbarer Reihenfolge
+    if (s.kind === 'auslastung') {
+      const order = SF.auslOrder(s);
+      box.appendChild(h('div', { class: 'fh', style: 'margin:-4px 0 10px', text: 'Reihenfolge der Folien mit ▲ ▼ rechts an jeder Karte ändern.' }));
+      order.forEach(function (k, oi) {
+        let el;
+        if (k === 'prod') el = editProd(s, sf);
+        else if (k === 'chart') el = editChart(s, sf);
+        else { const pi = s.pages.findIndex(function (x) { return 'page:' + x.id === k; }); el = editPage(s, s.pages[pi], pi); }
+        const mvo = function (d) { if (move(order, oi, d)) { changed(true); renderEditor(); renderPreview(true); } };
+        box.appendChild(h('div', { class: 'ordwrap' }, el, h('div', { class: 'ordbtns' },
+          h('button', { class: 'ib', title: 'Folie nach vorne', text: '▲', disabled: oi === 0, onclick: function () { mvo(-1); } }),
+          h('span', { class: 'ordn', text: String(oi + 1) }),
+          h('button', { class: 'ib', title: 'Folie nach hinten', text: '▼', disabled: oi === order.length - 1, onclick: function () { mvo(1); } }))));
+      });
+      box.appendChild(h('button', { class: 'addpage', text: '+ Weitere Folie in „' + s.title + '“', onclick: function () { const p = SF.newPage(); s.pages.push(p); ui.pageId = p.id; changed(true); renderEditor(); } }));
+      return;
     }
 
     // Folien
@@ -400,6 +418,13 @@
     draw(); return box;
   }
 
+  /* Schalter: Screenshot zusätzlich als eigene Folie zeigen */
+  function shotSwitch(part, data, test) {
+    const cb = h('input', { type: 'checkbox', checked: test(data), onchange: function (e) { part.showShot = e.target.checked; changed(true); } });
+    return h('div', { class: 'shotsw' }, h('label', { class: 'switch' }, cb, h('i'), h('span', { text: 'Screenshot als eigene Folie zeigen' })),
+      h('span', { class: 'fh', text: 'Ohne eingetippte Zahlen wird der Screenshot automatisch gezeigt.' }));
+  }
+
   /* Deckblatt */
   function editCover(s, sf) {
     const d = s.data, st = app.settings, card = h('div', { class: 'card special' });
@@ -475,19 +500,19 @@
       rows.appendChild(h('button', { class: 'small ghost', text: '+ Kennzahl', onclick: function () { d.rows.push(SF.newProdRow()); changed(true); draw(); } }));
     }
     draw();
-    card.appendChild(cardHead('gauge', 'Folie 1 · Produktionssitzung', 'Wochenrückblick der letzten Woche', toggle(d, 'show', 'zeigen')));
+    card.appendChild(cardHead('gauge', 'Produktionssitzung', 'Wochenrückblick der letzten Woche', toggle(d, 'show', 'zeigen')));
     if (!d.show) return card;
     card.appendChild(h('div', { class: 'grid2' }, field('Überschrift', input(d, 'title', { placeholder: 'Produktionssitzung' })), field('Rückblick auf', input(d, 'kw', { placeholder: prevKw }))));
-    const ref = imgSlot(d, 'ref', 'Screenshot zum Abtippen');
+    const ref = imgSlot(d, 'ref', 'Screenshot');
     card.appendChild(h('div', { class: 'typewith' }, h('div', { class: 'tw-form' }, rows), h('div', { class: 'tw-ref' }, ref,
-      h('div', { class: 'fh', text: 'Nur als Vorlage beim Abtippen – erscheint nicht auf der Folie. Bild anklicken zum Vergrößern.' }))));
+      shotSwitch(d, s.data, SF.prodShot))));
     return card;
   }
 
   /* Wochenprogramm: Auslastung / Dashboard als Säulendiagramm */
   function editChart(s, sf) {
     const d = s.data.chart, card = h('div', { class: 'card special' + (d.show ? '' : ' muted') });
-    card.appendChild(cardHead('chart', 'Folie 2 · Dashboard / Auslastung', 'Balkendiagramm im Folien-Stil', toggle(d, 'show', 'zeigen')));
+    card.appendChild(cardHead('chart', 'Dashboard / Auslastung', 'Balkendiagramm im Folien-Stil', toggle(d, 'show', 'zeigen')));
     if (!d.show) return card;
     const curKw = SF.isoWeek(sf.date);
     card.appendChild(h('div', { class: 'grid3' }, field('Überschrift', input(d, 'title', { placeholder: 'Auslastung' })),
@@ -526,7 +551,7 @@
             d.weeks = vals.map(function (v, j) { return { kw: 'KW' + String((k0 - 1 + j) % 52 + 1).padStart(2, '0'), value: v }; });
             quick.value = ''; changed(true); drawWeeks();
           } }))),
-      h('div', { class: 'tw-ref' }, shot, h('div', { class: 'fh', text: 'Screenshot reinziehen → „Balken erkennen“ → einen Wert eintippen, den Rest rechnet die App aus. Das Bild selbst erscheint nicht auf der Folie.' }))));
+      h('div', { class: 'tw-ref' }, shot, h('div', { class: 'fh', text: 'Screenshot reinziehen → „Balken erkennen“ → einen Wert eintippen, den Rest rechnet die App aus.' }), shotSwitch(d, s.data, SF.chartShot))));
     card.appendChild(h('div', { class: 'fl', style: 'margin-top:16px', text: 'Notizen unter dem Diagramm' }));
     card.appendChild(notesEditor(d.notes, 'z. B. Spitze in KW 53 durch Projekt-Endtermine'));
     return card;

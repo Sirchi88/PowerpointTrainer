@@ -550,6 +550,11 @@ window.SF = window.SF || {};
     callout(s, P, ctx, p.callout);
   };
 
+  R.shot = function (s, sl, sf, P, ctx) {
+    head(s, sl, P, ctx, '', sl.title, sl.icon);
+    image(s, P, sl.img, 120, 215, 1680, 740, true);
+  };
+
   R.end = function (s, sl, sf, P, ctx) {
     const st = ctx.st, xm = sf.xmas, d = (sl.sec && sl.sec.data) || SF.defaultData('end');
     const title = d.title || (xm ? 'Frohe Weihnachten & danke für ' + sf.date.slice(0, 4) + '!' : (st.endTitle || 'Danke für eure Aufmerksamkeit'));

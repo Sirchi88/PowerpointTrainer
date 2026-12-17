@@ -311,6 +311,17 @@ SF.kwLabel = function (kw) { const n = String(kw).match(/\d+/); return n ? 'KW '
 SF.pointHas = function (x) { return !!((x.title || '').trim() || SF.plain(x.text).trim()); };
 SF.pageHasContent = function (p) { return !!(p.heading.trim() || SF.plain(p.callout).trim() || p.images.length || p.points.some(SF.pointHas)); };
 SF.prodHas = function (d) { return d.prod.show && d.prod.rows.some(function (r) { return r.label && (SF.prodPct(r) != null || SF.plain(r.note).trim()); }); };
+/* Screenshot als eigene Folie: automatisch, wenn keine Zahlen eingetragen sind – oder ausdrücklich eingeschaltet */
+SF.prodShot = function (d) { return !!(d.prod.show && d.prod.ref && (d.prod.showShot === true || (d.prod.showShot !== false && !SF.prodHas(d)))); };
+SF.chartShot = function (d) { return !!(d.chart.show && d.chart.src && (d.chart.showShot === true || (d.chart.showShot !== false && !SF.chartHas(d)))); };
+/* Reihenfolge der Folien im Block Wochenprogramm: 'prod', 'chart' und 'page:<id>' */
+SF.auslOrder = function (s) {
+  const keys = ['prod', 'chart'].concat(s.pages.map(function (p) { return 'page:' + p.id; }));
+  const o = s.data.order || (s.data.order = []);
+  for (let i = o.length - 1; i >= 0; i--) if (keys.indexOf(o[i]) < 0 || o.indexOf(o[i]) !== i) o.splice(i, 1);   // gleiche Liste behalten
+  keys.forEach(function (k) { if (o.indexOf(k) < 0) o.push(k); });
+  return o;
+};
 SF.chartHas = function (d) { return d.chart.show && d.chart.weeks.some(function (w) { return w.kw && SF.num(w.value) != null; }); };
 SF.projHas = function (d) { return d.groups.some(function (g) { return g.rows.some(function (r) { return (r.kunde || r.projekt).trim(); }); }) || !!SF.plain(d.extra.text).trim(); };
 SF.persHas = function (part) { return part.groups.some(function (g) { return g.label && SF.num(g.count) > 0; }); };
@@ -318,7 +329,7 @@ SF.auditHas = function (d) { return d && d.audit && d.audit.show && d.audit.item
 SF.sectionHasContent = function (s) {
   if (SF.isFixed(s)) return true;
   if (s.pages.some(SF.pageHasContent)) return true;
-  if (s.kind === 'auslastung') return SF.prodHas(s.data) || SF.chartHas(s.data);
+  if (s.kind === 'auslastung') return SF.prodHas(s.data) || SF.chartHas(s.data) || SF.prodShot(s.data) || SF.chartShot(s.data) || s.pages.some(SF.pageHasContent);
   if (s.kind === 'projekte') return SF.projHas(s.data);
   if (s.kind === 'personal') return SF.persHas(s.data.eigen) || SF.persHas(s.data.extern);
   if (s.kind === 'verbesserung') return !!(s.data.problem || s.data.loesung || s.data.before || s.data.after);
@@ -339,7 +350,14 @@ SF.buildSlides = function (sf, settings) {
     const add = function (o) { slides.push(Object.assign(o, base)); };
     add({ type: 'section' });
     const d = s.data;
-    if (s.kind === 'auslastung') { if (SF.prodHas(d)) add({ type: 'prod' }); if (SF.chartHas(d)) add({ type: 'chart' }); }
+    if (s.kind === 'auslastung') {
+      SF.auslOrder(s).forEach(function (k) {
+        if (k === 'prod') { if (SF.prodHas(d)) add({ type: 'prod' }); if (SF.prodShot(d)) add({ type: 'shot', img: d.prod.ref, title: d.prod.title || 'Produktionssitzung', icon: 'gauge' }); }
+        else if (k === 'chart') { if (SF.chartHas(d)) add({ type: 'chart' }); if (SF.chartShot(d)) add({ type: 'shot', img: d.chart.src, title: d.chart.title || 'Auslastung', icon: 'chart' }); }
+        else { const p = s.pages.find(function (x) { return 'page:' + x.id === k; }); if (p && SF.pageHasContent(p)) add({ type: 'page', page: p }); }
+      });
+      return;
+    }
     if (s.kind === 'projekte' && SF.projHas(d)) add({ type: 'projects' });
     if (s.kind === 'personal') {
       if (d.kpi && (SF.persHas(d.eigen) || SF.persHas(d.extern))) add({ type: 'kpi' });
