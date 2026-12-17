@@ -79,7 +79,7 @@ SF.THEMES = { blueprint: 'Blueprint', tiefblau: 'Tiefblau' };
   function pointsHTML(pts, startI, size, extra) {
     return '<ul class="points ' + size + '"' + (extra || '') + '>' + pts.map(function (p, j) {
       const txt = SF.sanitize(p.text), sub = SF.sanitize(p.sub);
-      return '<li' + r(startI + j, 'pt mark-' + p.mark) + '>' + markIcon(p.mark) + '<div class="ptc">' +
+      return '<li class="r pt mark-' + p.mark + '" style="--i:' + (startI + j) + ';--k:' + j + '">' + markIcon(p.mark) + '<div class="ptc">' +
         (p.title && p.title.trim() ? '<div class="pt-h">' + E(p.title) + '</div>' : '') +
         (SF.plain(txt).trim() ? '<div class="pt-t">' + txt + '</div>' : '') +
         (SF.plain(sub).trim() ? '<div class="pt-s">' + sub + '</div>' : '') + '</div></li>';
@@ -212,7 +212,7 @@ SF.THEMES = { blueprint: 'Blueprint', tiefblau: 'Tiefblau' };
     let h = head(sl, d.unit && d.unit !== '%' ? d.unit + ' je Kalenderwoche' : '', d.title || 'Auslastung') +
       '<div class="chart" style="height:' + (hmax + 70) + 'px">' + bars +
       (cap ? '<div class="capline" style="bottom:' + Math.round(cap / maxV * hmax) + 'px"><span>Kapazität ' + cap + ' ' + E(d.unit) + '</span></div>' : '') + '</div>';
-    if (notes.length) h += '<div class="chart-notes' + (notes.length > 2 ? ' two' : '') + '" style="top:' + (270 + hmax + 70 + 80) + 'px">' + pointsHTML(notes, w.length > 0 ? 6 : 0, notes.length > 4 ? 'sm' : 'md') + '</div>';
+    if (notes.length) h += '<div class="chart-notes' + (notes.length > 2 ? ' two' : '') + '" style="top:' + (270 + hmax + 70 + 80) + 'px">' + pointsHTML(notes, w.length > 0 ? 6 : 0, notes.length > 4 ? 'sm' : 'md', ' style="--pt0:1700ms"') + '</div>';
     return h;
   };
 
@@ -359,7 +359,10 @@ SF.THEMES = { blueprint: 'Blueprint', tiefblau: 'Tiefblau' };
     this.slides = SF.buildSlides(sf, settings);
     this.cur = -1;
     const stage = document.createElement('div');
+    const fs = sf.fs || {}, stg = settings && settings.ptStagger != null ? +settings.ptStagger : 0.9;
+    const stageVars = '--hs:' + (+fs.head || 1) + ';--phs:' + (+fs.ptHead || 1) + ';--gts:' + (+fs.text || 1) + ';--tis:' + (+fs.title || 1) + ';--ptst:' + Math.round(stg * 1000) + 'ms';
     stage.className = 'stage th-' + (sf.theme || 'blueprint') + ' look-' + (sf.look || 'industrie') + (sf.xmas ? ' xmas' : '') + (opts.static ? ' static' : '') + (opts.edit ? ' edit' : '');
+    stage.style.cssText += stageVars;
     if (+opts.auto > 0) stage.style.setProperty('--autodur', Math.max(0.6, +opts.auto - 0.4) + 's');
     stage.innerHTML = '<div class="bgfx"><div class="blob a"></div><div class="blob b"></div><div class="corner tl"></div><div class="corner tr"></div><div class="corner bl"></div><div class="corner br"></div><div class="sheet"></div></div>' +
       (sf.xmas ? '<canvas class="snow" width="1920" height="1080"></canvas><div class="lights">' + lightsSvg() + '</div>' : '') +

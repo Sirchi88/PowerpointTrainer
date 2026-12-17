@@ -83,7 +83,11 @@
     if (attrs.onkeydown) el.addEventListener('keydown', attrs.onkeydown);
     return h('div', { class: 'rtwrap' }, el);
   }
-  function field(label, el, hint) { return h('label', { class: 'field' }, h('span', { class: 'fl', text: label }), el, hint ? h('span', { class: 'fh', text: hint }) : null); }
+  function field(label, el, hint) {
+    // formatierbare Textfelder (contenteditable) dürfen nicht in <label> stecken – sonst lässt sich nicht hineinklicken
+    const tag = el && el.classList && (el.classList.contains('rtwrap') || el.querySelector && el.querySelector('.rt')) ? 'div' : 'label';
+    return h(tag, { class: 'field' }, h('span', { class: 'fl', text: label }), el, hint ? h('span', { class: 'fh', text: hint }) : null);
+  }
   function toggle(obj, key, label, structural) {
     const el = h('label', { class: 'switch' }, h('input', { type: 'checkbox', checked: !!obj[key], onchange: function (e) { obj[key] = e.target.checked; changed(structural !== false); if (structural !== false) renderEditor(); } }), h('i'), label ? h('span', { text: label }) : null);
     return el;
@@ -118,7 +122,8 @@
         h('div', { class: 'seg' }, Object.keys(SF.THEMES).map(function (k) {
           return h('button', { class: sf.theme === k ? 'on' : '', text: SF.THEMES[k], onclick: function () { sf.theme = k; changed(true); } });
         }))),
-      h('div', { class: 'xrow' }, toggle(sf, 'xmas', '❄ Weihnachtsmodus'))
+      h('div', { class: 'xrow' }, toggle(sf, 'xmas', '❄ Weihnachtsmodus')),
+      fontSizes(sf)
     ));
 
     const list = h('div', { class: 'seclist' });
@@ -157,6 +162,19 @@
         checks.map(function (c) { return h('div', { class: 'tip warn', onclick: function () { if (c.stale) shotsDialog(); else selectSection(c.sec); } }, c.text); }),
         ideas.map(function (t) { return h('div', { class: 'tip idea', text: '💡 ' + t }); })));
     }
+  }
+  /* Schriftgrößen für den ganzen Shopfloor */
+  function fontSizes(sf) {
+    const fs = sf.fs || (sf.fs = {});
+    const row = function (key, label) {
+      const v = +fs[key] || 1, out = h('span', { class: 'rv', text: Math.round(v * 100) + ' %' });
+      const r = h('input', { type: 'range', min: 0.7, max: 1.6, step: 0.05, value: v });
+      r.addEventListener('input', function () { fs[key] = +r.value; out.textContent = Math.round(fs[key] * 100) + ' %'; changed(false); });
+      return h('label', { class: 'fsrow' }, h('span', { text: label }), r, out);
+    };
+    return h('details', { class: 'fsbox', open: !!ui.fsOpen, ontoggle: function (e) { ui.fsOpen = e.target.open; } }, h('summary', { text: 'Aa  Schriftgrößen' }),
+      row('head', 'Folien-Überschrift'), row('ptHead', 'Punkt-Überschrift'), row('text', 'Text der Punkte'), row('title', 'Titel Deckblatt / Kapitel'),
+      h('button', { class: 'small ghost', text: 'Alle zurücksetzen', onclick: function () { sf.fs = {}; changed(true); } }));
   }
   function updateSidebarDots() {
     const sf = cur(); if (!sf) return;
@@ -983,6 +1001,9 @@
         field('Standard-Design für neue Shopfloors', h('select', { onchange: function (e) { st.defaultLook = e.target.value; } }, Object.keys(SF.LOOKS).map(function (k) { return h('option', { value: k, selected: (st.defaultLook || 'industrie') === k, text: SF.LOOKS[k] }); }))),
         field('Standard-Hintergrund', h('select', { onchange: function (e) { st.defaultTheme = e.target.value; } }, Object.keys(SF.THEMES).map(function (k) { return h('option', { value: k, selected: st.defaultTheme === k, text: SF.THEMES[k] }); })))),
       field('Kapitel-Intro automatisch weiterblättern nach', autoSel, 'Gilt beim Präsentieren und in der PowerPoint.'),
+      field('Punkte nacheinander einblenden – Abstand', h('select', { onchange: function (e) { st.ptStagger = +e.target.value; } },
+        [[0.6, '0,6 Sekunden'], [0.9, '0,9 Sekunden (Standard)'], [1.2, '1,2 Sekunden'], [1.6, '1,6 Sekunden'], [0, 'alle auf einmal']].map(function (o) { return h('option', { value: o[0], selected: (st.ptStagger == null ? 0.9 : +st.ptStagger) === o[0], text: o[1] }); })),
+        'Punkte bauen sich beim Präsentieren einzeln auf – auch in der PowerPoint.'),
       h('div', { class: 'note', text: 'Alle Daten bleiben nur in diesem Browser gespeichert. Für eine Sicherung oder den Umzug auf einen anderen PC: „Sichern“ in der Kopfzeile.' }));
     // Eingaben oben markieren "changed" – das ist hier harmlos; übernommen wird erst beim Speichern
     modal('Einstellungen', body, [{ text: 'Abbrechen' }, { text: 'Speichern', cls: 'primary', fn: function () { app.settings = st; changed(true); } }]);
