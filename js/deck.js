@@ -38,27 +38,48 @@ SF.THEMES = { blueprint: 'Blueprint', tiefblau: 'Tiefblau' };
 
   SF.shotHTML = function (img, maxW, maxH, i, baseDelay) {
     const b = fitBox(img.w, img.h, maxW, maxH);
-    return '<figure class="r shot" style="--i:' + i + ';width:' + b.w + 'px;height:' + b.h + 'px">' +
+    return '<figure class="r shot" style="--i:' + i + ';width:' + b.w + 'px;aspect-ratio:' + img.w + '/' + img.h + '">' +
       '<img src="' + img.src + '" alt="">' +
-      '<svg class="anno" viewBox="0 0 ' + b.w + ' ' + b.h + '">' + SF.shapesSvg(img.shapes, b.w, b.h, baseDelay || 1.0) + '</svg>' +
+      '<svg class="anno" viewBox="0 0 ' + b.w + ' ' + b.h + '" preserveAspectRatio="none">' + SF.shapesSvg(img.shapes, b.w, b.h, baseDelay || 1.0) + '</svg>' +
       (img.caption ? '<figcaption>' + E(img.caption) + '</figcaption>' : '') + '</figure>';
   };
 
+  /* ---------- Weihnachtsmann (Karikatur, reine Vektorgrafik) ---------- */
+  SF.SANTA_SVG = '<svg class="santa-svg" viewBox="0 0 320 360" xmlns="http://www.w3.org/2000/svg">' +
+    '<g class="s-body"><path d="M30 360c4-70 50-108 130-108s126 38 130 108z" fill="#c8102e"/><path d="M118 262h84l-14 98h-56z" fill="#a50d26"/>' +
+    '<path d="M136 268h48v92h-48z" fill="#f4f1ea"/><circle cx="160" cy="300" r="5" fill="#2a2a2a"/><circle cx="160" cy="330" r="5" fill="#2a2a2a"/></g>' +
+    '<g class="s-arm"><path d="M262 300c22-24 30-58 26-92" stroke="#c8102e" stroke-width="34" stroke-linecap="round" fill="none"/>' +
+    '<rect x="266" y="176" width="40" height="16" rx="8" fill="#f4f1ea" transform="rotate(-8 286 184)"/>' +
+    '<path d="M268 176c-6-22 0-44 18-46 8-1 12 6 11 14l8-10c7-6 15 2 10 9l-12 20c-6 10-18 16-35 13z" fill="#1f7a46"/></g>' +
+    '<g class="s-head"><ellipse cx="160" cy="166" rx="74" ry="78" fill="#f6c9a6"/>' +
+    '<path d="M76 168c0 70 34 112 84 112s84-42 84-112c-18 18-44 26-84 26s-66-8-84-26z" fill="#fbfaf6"/>' +
+    '<path d="M92 196c18 30 42 46 68 46s50-16 68-46c-10 40-34 70-68 70s-58-30-68-70z" fill="#ebe7dd" opacity=".7"/>' +
+    '<g class="s-eyes"><ellipse cx="132" cy="154" rx="8.5" ry="11" fill="#2a2a2a"/><ellipse cx="188" cy="154" rx="8.5" ry="11" fill="#2a2a2a"/>' +
+    '<circle cx="135" cy="150" r="2.6" fill="#fff"/><circle cx="191" cy="150" r="2.6" fill="#fff"/></g>' +
+    '<path d="M118 134q14-10 28-2M174 132q14-8 28 2" stroke="#fbfaf6" stroke-width="9" stroke-linecap="round" fill="none"/>' +
+    '<ellipse cx="114" cy="182" rx="14" ry="9" fill="#ef8f8f" opacity=".75"/><ellipse cx="206" cy="182" rx="14" ry="9" fill="#ef8f8f" opacity=".75"/>' +
+    '<path d="M160 190c-16-14-42-14-54 4 14 2 30 6 54-2 24 8 40 4 54 2-12-18-38-18-54-4z" fill="#fbfaf6"/>' +
+    '<circle cx="160" cy="180" r="15" fill="#e8907f"/>' +
+    '<path d="M144 214q16 12 32 0" stroke="#9b3b3b" stroke-width="5" stroke-linecap="round" fill="none"/>' +
+    '<g class="s-hat"><path d="M80 110c8-62 54-96 104-92 44 4 74 34 80 70 4 22-6 44-22 52-4-30-22-50-46-54-34-6-82 8-116 24z" fill="#c8102e"/>' +
+    '<path d="M76 104c30-22 136-30 172-6 6 10 4 26-4 30-40-24-128-18-164 4-8-6-10-20-4-28z" fill="#fbfaf6"/>' +
+    '<circle cx="250" cy="124" r="20" fill="#fbfaf6"/></g></g></svg>';
+
   /* ---------- Bausteine ---------- */
-  function head(sl, sub) {
+  function head(sl, sub, title, icon) {
     const s = sl.sec;
-    return '<div class="head"><span class="hnum">' + String(sl.num).padStart(2, '0') + '</span>' + SF.icon(s.icon, 'hico') +
-      '<div class="htxt"><h2>' + E(s.title) + '</h2>' + (sub ? '<div class="hsub">' + E(sub) + '</div>' : '') + '</div></div>';
+    return '<div class="head"><span class="hnum">' + String(sl.num).padStart(2, '0') + '</span>' + SF.icon(icon || s.icon, 'hico') +
+      '<div class="htxt"><h2>' + E(title || s.title) + '</h2>' + (sub ? '<div class="hsub">' + E(sub) + '</div>' : '') + '</div></div>';
   }
   function markIcon(m) {
     const n = m === 'warn' ? 'alert' : m === 'ok' ? 'check' : m === 'info' ? 'info' : null;
     if (n) return SF.icon(n, 'pm');
     return '<svg class="ico pm arrow" viewBox="0 0 24 24"><path pathLength="1" d="M4 12h14M13 6l6 6-6 6"/></svg>';
   }
-  function pointsHTML(pts, startI, size) {
-    return '<ul class="points ' + size + '">' + pts.map(function (p, j) {
+  function pointsHTML(pts, startI, size, extra) {
+    return '<ul class="points ' + size + '"' + (extra || '') + '>' + pts.map(function (p, j) {
       const txt = SF.sanitize(p.text), sub = SF.sanitize(p.sub);
-      return '<li' + r(startI + j, 'pt mark-' + p.mark) + '>' + markIcon(p.mark) + '<div>' +
+      return '<li' + r(startI + j, 'pt mark-' + p.mark) + '>' + markIcon(p.mark) + '<div class="ptc">' +
         (p.title && p.title.trim() ? '<div class="pt-h">' + E(p.title) + '</div>' : '') +
         (SF.plain(txt).trim() ? '<div class="pt-t">' + txt + '</div>' : '') +
         (SF.plain(sub).trim() ? '<div class="pt-s">' + sub + '</div>' : '') + '</div></li>';
@@ -66,49 +87,80 @@ SF.THEMES = { blueprint: 'Blueprint', tiefblau: 'Tiefblau' };
   }
   function sizeClass(pts, avail) {
     const chars = pts.reduce(function (a, p) { return a + SF.plain(p.text).length + SF.plain(p.sub).length * 0.6 + (p.title ? p.title.length + 30 : 0) + 40; }, 0) / (avail || 1);
-    return chars > 520 ? 'xs' : chars > 360 ? 'sm' : chars > 220 ? 'md' : 'lg';
+    return chars > 520 ? 'xs' : chars > 360 ? 'sm' : chars > 220 ? 'md' : chars > 130 ? 'lg' : 'xl';
   }
   function callout(txt, i) {
     if (!txt || !txt.trim()) return '';
     return '<div' + r(i, 'callout') + '>' + SF.icon('chat', 'cico') + '<div>' + E(txt).replace(/\n/g, '<br>') + '</div></div>';
   }
-  function calloutHTML(html, i) {
+  function calloutHTML(html, i, cls) {
     const c = SF.sanitize(html);
     if (!SF.plain(c).trim()) return '';
-    return '<div' + r(i, 'callout') + '>' + SF.icon('chat', 'cico') + '<div>' + c + '</div></div>';
+    return '<div' + r(i, 'callout ' + (cls || '')) + '>' + SF.icon('chat', 'cico') + '<div>' + c + '</div></div>';
   }
-  function people(n, i) {
+  function people(n, cap) {
     let h = '<div class="people">';
-    const m = Math.min(n, 60);
+    const m = Math.min(n, cap || 60);
     for (let j = 0; j < m; j++) h += '<i style="--j:' + j + '"></i>';
-    return h + (n > 60 ? '<b>+' + (n - 60) + '</b>' : '') + '</div>';
+    return h + (n > m ? '<b>+' + (n - m) + '</b>' : '') + '</div>';
   }
+  function ring(pct, size, cls) {
+    const p = Math.max(0, Math.min(100, pct || 0));
+    return '<svg class="ring ' + (cls || '') + '" viewBox="0 0 120 120" style="--p:' + p + ';width:' + size + 'px;height:' + size + 'px">' +
+      '<circle class="trk" cx="60" cy="60" r="52"/><circle class="arc" cx="60" cy="60" r="52" pathLength="100"/></svg>';
+  }
+  function initials(t) { const w = String(t || '').trim().split(/\s+/).filter(Boolean); return ((w[0] || '?')[0] + (w[1] ? w[1][0] : (w[0] || '')[1] || '')).toUpperCase(); }
 
   /* ---------- Folientypen ---------- */
   const R = {};
 
-  R.title = function (sl, st) {
-    const sf = sl.sf, kw = SF.isoWeek(sf.date);
+  R.title = function (sl, st, sf) {
+    const d = (sl.sec && sl.sec.data) || SF.defaultData('cover'), kw = SF.isoWeek(sf.date);
+    const title = d.title || sf.title || 'Shopfloor', tag = d.tag || (sf.xmas ? 'Weihnachts-Shopfloor' : '');
+    const tsz = title.length <= 10 ? '' : title.length <= 15 ? ' long' : ' xlong';
+    const art = sf.xmas && (!d.art || d.art === 'cabinet') ? 'star' : (d.art || 'cabinet');
+    const showP = d.showPresenter !== false && (st.presenter || st.photo);
     return '<div class="title-wrap">' +
-      '<div' + r(0, 'kicker') + '>' + E(st.dept || 'Bereich') + ' · Wochen-Shopfloor</div>' +
-      '<h1' + r(1) + '>' + E(sf.title || 'Shopfloor') + '</h1>' +
+      '<div' + r(0, 'kickrow') + '><span class="kicker">' + E(d.kicker || ((st.dept || 'Bereich') + ' · Wochen-Shopfloor')) + '</span>' +
+      (tag ? '<span class="ttag">' + SF.icon(sf.xmas ? 'tree' : 'star', 'xt') + E(tag) + '</span>' : '') + '</div>' +
+      '<h1' + r(1, tsz) + '>' + E(title) + '</h1>' +
       '<div class="dimline r" style="--i:2"><i></i><span>KW ' + String(kw).padStart(2, '0') + '</span><i></i></div>' +
-      '<div' + r(3, 'tsub') + '>' + E(SF.fmtLong(sf.date)) + '</div>' +
-      (sf.xmas ? '<div' + r(4, 'xmas-tag') + '>' + SF.icon('tree', 'xt') + 'Weihnachts-Shopfloor</div>' : '') +
+      '<div' + r(3, 'tsub') + '>' + E(d.subline || SF.fmtLong(sf.date)) + '</div>' +
       '</div>' +
-      '<div class="title-art">' + (sf.xmas ? SF.icon('star', 'art') : SF.icon('cabinet', 'art')) + SF.icon(sf.xmas ? 'tree' : 'bolt', 'art2') + '</div>' +
-      (st.presenter || st.photo ? '<div' + r(5, 'presenter' + (st.photo ? ' with-photo' : '')) + '>' +
+      '<div class="title-art">' + SF.icon(art, 'art') + SF.icon(sf.xmas ? 'tree' : 'bolt', 'art2') + '</div>' +
+      (showP ? '<div' + r(5, 'presenter' + (st.photo ? ' with-photo' : '')) + '>' +
         (st.photo ? '<div class="pphoto"><svg class="pring" viewBox="0 0 200 200"><circle pathLength="1" cx="100" cy="100" r="96"/></svg><img src="' + st.photo + '" alt=""></div>' : '') +
         '<div><b>' + E(st.presenter || '') + '</b>' + E([st.role, st.dept].filter(Boolean).join(' · ')) + '</div></div>' : '');
   };
 
   R.agenda = function (sl) {
-    const n = sl.secs.length, cols = n > 9 ? 4 : 3;
-    return '<div class="head"><span class="hnum">00</span>' + SF.icon('target', 'hico') + '<div class="htxt"><h2>Agenda</h2></div></div>' +
-      '<div class="agenda cols' + cols + (n > 9 ? ' dense' : '') + '">' + sl.secs.map(function (s, j) {
-        return '<div' + r(j, 'ag') + '><div class="ag-ico">' + SF.icon(s.icon) + '</div><div class="ag-num">' + String(j + 1).padStart(2, '0') + '</div>' +
-          '<div class="ag-t">' + E(s.title) + '</div>' + (s.subtitle ? '<div class="ag-s">' + E(s.subtitle) + '</div>' : '') + '</div>';
+    const d = (sl.sec && sl.sec.data) || SF.defaultData('agenda'), n = sl.secs.length, style = d.style || 'kacheln';
+    let h = '<div class="head"><span class="hnum">00</span>' + SF.icon('list', 'hico') + '<div class="htxt"><h2>' + E(d.title || 'Agenda') + '</h2>' + (d.sub ? '<div class="hsub">' + E(d.sub) + '</div>' : '') + '</div></div>';
+    const items = sl.secs.map(function (s, j) { return { n: String(j + 1).padStart(2, '0'), s: s, j: j }; });
+    if (style === 'zeitstrahl') {
+      const rows = n > 5 ? 2 : 1, per = Math.ceil(n / rows);
+      h += '<div class="ag-tl rows' + rows + '">';
+      for (let rr = 0; rr < rows; rr++) {
+        const part = items.slice(rr * per, rr * per + per);
+        h += '<div class="tl-row" style="--n:' + part.length + '"><div class="tl-track"></div>' + part.map(function (it) {
+          return '<div' + r(it.j, 'tl-node') + '><div class="tl-num">' + it.n + '</div><div class="tl-dot">' + SF.icon(it.s.icon) + '</div><div class="tl-t">' + E(it.s.title) + '</div></div>';
+        }).join('') + '</div>';
+      }
+      return h + '</div>';
+    }
+    if (style === 'liste') {
+      const cols = n > 5 ? 2 : 1, rows = Math.ceil(n / cols);
+      h += '<div class="ag-list cols' + cols + '" style="grid-template-rows:repeat(' + rows + ',1fr)">' + items.map(function (it) {
+        return '<div' + r(it.j, 'al') + '><div class="al-n">' + it.n + '</div><div class="al-i">' + SF.icon(it.s.icon) + '</div><div class="al-x"><div class="al-t">' + E(it.s.title) + '</div>' + (it.s.subtitle ? '<div class="al-s">' + E(it.s.subtitle) + '</div>' : '') + '</div></div>';
       }).join('') + '</div>';
+      return h;
+    }
+    const cols = n <= 4 ? 2 : n <= 9 ? 3 : 4;
+    h += '<div class="agenda cols' + cols + (n > 9 ? ' dense' : '') + '">' + items.map(function (it) {
+      return '<div' + r(it.j, 'ag') + '><div class="ag-num">' + it.n + '</div><div class="ag-ico">' + SF.icon(it.s.icon) + '</div>' +
+        '<div class="ag-t">' + E(it.s.title) + '</div>' + (it.s.subtitle ? '<div class="ag-s">' + E(it.s.subtitle) + '</div>' : '') + '</div>';
+    }).join('') + '</div>';
+    return h;
   };
 
   R.section = function (sl) {
@@ -122,53 +174,113 @@ SF.THEMES = { blueprint: 'Blueprint', tiefblau: 'Tiefblau' };
       (s.subtitle ? '<div class="ssub">' + E(s.subtitle) + '</div>' : '') + '</div>' + pager;
   };
 
-  R.chart = function (sl) {
-    const d = sl.sec.data, cap = +d.capacity || 100;
-    const w = d.weeks.filter(function (x) { return x.kw; });
-    const maxV = Math.max(cap * 1.15, ...w.map(function (x) { return +x.value || 0; }));
-    const hmax = d.summary ? 420 : 540;
-    let maxIdx = -1, maxVal = -1;
-    w.forEach(function (x, j) { if (+x.value > maxVal) { maxVal = +x.value; maxIdx = j; } });
+  /* Produktionssitzung: Rückmeldequoten */
+  R.prod = function (sl, st, sf) {
+    const d = sl.sec.data.prod, kw = d.kw ? SF.kwLabel(d.kw) : 'KW ' + String((SF.isoWeek(sf.date) + 50) % 52 + 1).padStart(2, '0');
+    const rows = d.rows.filter(function (x) { return x.label && (SF.prodPct(x) != null || SF.plain(x.note).trim()); });
+    const cols = rows.length === 4 ? 2 : Math.min(3, rows.length), tall = rows.length <= 3;
+    let h = head(sl, 'Wochenrückblick ' + kw, d.title || 'Produktionssitzung', 'gauge') + '<div class="prod cols' + cols + (tall ? ' tall' : '') + '">';
+    rows.forEach(function (x, j) {
+      const pct = SF.prodPct(x), m = x.label.match(/^(Rückmeldequote)\s+(.*)$/i);
+      const cls = pct == null ? '' : pct >= 95 ? 'good' : pct >= 85 ? 'mid' : 'low';
+      const plan = SF.num(x.plan), done = SF.num(x.done), open = plan != null && done != null ? Math.max(0, plan - done) : null;
+      h += '<div' + r(j, 'pc ' + cls) + '><div class="pc-top">' +
+        '<div class="pc-g">' + ring(pct, tall ? 250 : 190) + '<div class="pc-v">' + (pct == null ? '–' : '<span data-count="' + pct + '">' + pct + '<small>%</small></span>') + '</div></div>' +
+        '<div class="pc-k">' + (m ? '<div class="pc-kick">' + E(m[1]) + '</div><div class="pc-name">' + E(m[2]) + '</div>' : '<div class="pc-name">' + E(x.label) + '</div>') +
+        '<div class="pc-stats">' + (plan != null ? '<div><span>Vorgenommen</span><b>' + plan + '</b></div>' : '') + (done != null ? '<div><span>Geschafft</span><b>' + done + '</b></div>' : '') +
+        (open ? '<div class="open"><span>Offen</span><b>' + open + '</b></div>' : '') + '</div></div></div>' +
+        (SF.plain(x.note).trim() ? '<div class="pc-note"><div class="pc-nk">' + SF.icon('alert', 'nico') + 'Entscheidung / Maßnahme</div><div class="pc-nt">' + SF.sanitize(x.note) + '</div></div>' : '') + '</div>';
+    });
+    return h + '</div>';
+  };
+
+  /* Auslastung / Dashboard als Säulendiagramm */
+  R.chart = function (sl, st, sf) {
+    const d = sl.sec.data.chart, cap = SF.num(d.capacity), curKw = SF.isoWeek(sf.date);
+    const w = d.weeks.filter(function (x) { return x.kw && SF.num(x.value) != null; });
+    const notes = (d.notes || []).filter(SF.pointHas);
+    const maxV = Math.max(cap ? cap * 1.12 : 0, Math.max.apply(null, w.map(function (x) { return SF.num(x.value); })) * 1.08, 1);
+    const hmax = notes.length ? (notes.length > 2 ? 230 : 290) : 560;
     let bars = '';
     w.forEach(function (x, j) {
-      const v = +x.value || 0, h = Math.round(v / maxV * hmax), over = v > cap;
-      bars += '<div class="bar' + (over ? ' over' : '') + '" style="--i:' + j + ';height:' + h + 'px">' +
-        (j === maxIdx && over ? '<svg class="flyarrow" viewBox="0 0 24 24"><path d="M12 3v15M6 12l6 6 6-6"/></svg>' : '') +
-        '<div class="fill"></div><div class="v">' + E(x.value) + (d.unit === '%' ? '%' : '') + '</div><div class="k">' + E(x.kw) + '</div></div>';
+      const v = SF.num(x.value), hh = Math.round(v / maxV * hmax), over = cap && v > cap;
+      const isCur = (+String(x.kw).replace(/\D/g, '') === curKw);
+      bars += '<div class="bar' + (over ? ' over' : '') + (isCur ? ' cur' : '') + '" style="--i:' + j + ';height:' + hh + 'px">' +
+        (isCur ? '<div class="curtag">aktuelle Woche</div>' : '') +
+        '<div class="fill"></div><div class="v">' + E(x.value) + (d.unit === '%' ? '%' : '') + '</div><div class="k">' + E(SF.kwLabel(x.kw)) + '</div></div>';
     });
-    const capH = Math.round(cap / maxV * hmax);
-    return head(sl, d.chartTitle) +
-      '<div class="chart" style="height:' + (hmax + 60) + 'px">' + bars +
-      '<div class="capline" style="bottom:' + capH + 'px"><span>Kapazität ' + cap + ' ' + E(d.unit) + '</span></div></div>' +
-      '<div class="legend r" style="--i:3;top:' + (250 + hmax + 60 + 70) + 'px"><span><i class="lg-ok"></i>im Rahmen</span><span><i class="lg-over"></i>über Kapazität</span></div>' +
-      callout(d.summary, 4);
+    let h = head(sl, d.unit && d.unit !== '%' ? d.unit + ' je Kalenderwoche' : '', d.title || 'Auslastung') +
+      '<div class="chart" style="height:' + (hmax + 70) + 'px">' + bars +
+      (cap ? '<div class="capline" style="bottom:' + Math.round(cap / maxV * hmax) + 'px"><span>Kapazität ' + cap + ' ' + E(d.unit) + '</span></div>' : '') + '</div>';
+    if (notes.length) h += '<div class="chart-notes' + (notes.length > 2 ? ' two' : '') + '" style="top:' + (270 + hmax + 70 + 80) + 'px">' + pointsHTML(notes, w.length > 0 ? 6 : 0, notes.length > 4 ? 'sm' : 'md') + '</div>';
+    return h;
+  };
+
+  /* Projektübersicht: Kunde | Projekt */
+  R.projects = function (sl) {
+    const d = sl.sec.data;
+    const gs = d.groups.map(function (g) { return { g: g, rows: g.rows.filter(function (x) { return (x.kunde || x.projekt).trim(); }) }; }).filter(function (x) { return x.rows.length; });
+    const ex = SF.plain(d.extra.text).trim();
+    const maxRows = Math.max.apply(null, gs.map(function (x) { return x.rows.length; }).concat([1]));
+    const avail = ex ? 470 : 700, rh = Math.max(48, Math.min(84, Math.floor((avail - 80) / maxRows)));
+    let h = head(sl) + '<div class="proj cols' + Math.max(1, gs.length) + '" style="--rh:' + rh + 'px">', k = 0;
+    gs.forEach(function (x, gi) {
+      h += '<div' + r(k++, 'pg') + '><div class="pg-h">' + SF.icon(x.g.icon || (gi ? 'next' : 'list'), 'pgi') + '<span>' + E(x.g.title) + '</span><em>' + x.rows.length + '</em></div><div class="pg-t">' +
+        '<div class="pg-th"><span>Kunde</span><span>Projekt</span></div>' +
+        x.rows.map(function (row, j) {
+          return '<div class="pg-r" style="--j:' + j + '"><span class="pk"><i>' + E(initials(row.kunde)) + '</i>' + E(row.kunde) + '</span><span class="pp">' + E(row.projekt) + (row.note ? '<small>' + E(row.note) + '</small>' : '') + '</span></div>';
+        }).join('') + '</div></div>';
+    });
+    h += '</div>';
+    if (ex) h += '<div' + r(k + 1, 'pextra') + '><div class="pg-h">' + SF.icon(d.extra.icon || 'gear', 'pgi') + '<span>' + E(d.extra.title) + '</span></div><div class="pe-t">' + SF.sanitize(d.extra.text) + '</div></div>';
+    return h;
+  };
+
+  /* Personalstatus Eigen / Extern */
+  R.staff = function (sl) {
+    const part = sl.sec.data[sl.which], gs = part.groups.filter(function (g) { return g.label && SF.num(g.count) > 0; });
+    const tot = SF.groupTotal(gs), n = gs.length, notes = SF.plain(part.notes).trim();
+    const cols = n <= 4 ? Math.max(n, 2) : n <= 6 ? 3 : n <= 9 ? 3 : 4, rows = Math.ceil(n / cols);
+    const big = rows === 1;
+    let h = head(sl, '', part.title || (sl.which === 'eigen' ? 'Personalstatus Eigen' : 'Personalstatus Extern'), sl.which === 'eigen' ? 'users' : 'factory') +
+      '<div class="staff' + (big ? ' big' : '') + (rows >= 3 ? ' dense' : '') + '" style="grid-template-columns:repeat(' + cols + ',1fr)">';
+    gs.forEach(function (g, j) {
+      const c = SF.num(g.count);
+      h += '<div' + r(j, 'sg' + (g.flag ? ' flag' : '')) + '><div class="sg-ico">' + SF.icon(g.icon || 'users') + '</div>' +
+        '<div class="sg-x"><div class="sg-n"><span data-count="' + c + '">' + c + '</span><small>×</small></div><div class="sg-l">' + E(g.label) + '</div></div>' +
+        people(c, big ? 40 : 24) + (g.note ? '<div class="sg-note">' + E(g.note) + '</div>' : '') + '</div>';
+    });
+    h += '</div><div' + r(n + 1, 'stotal' + (notes ? '' : ' solo')) + '>' + (notes ? '<div class="st-notes">' + SF.sanitize(part.notes) + '</div>' : '') +
+      '<div class="st-sum"><span>Gesamte Mitarbeiterzahl</span><b data-count="' + tot + '">' + tot + '</b></div></div>';
+    return h;
   };
 
   R.kpi = function (sl) {
     const d = sl.sec.data;
-    const sum = function (a) { return a.reduce(function (x, g) { return x + (+g.count || 0); }, 0); };
-    const e = sum(d.eigen), x = sum(d.extern), tot = e + x;
-    const extras = d.extras.filter(function (g) { return g.label; });
+    const e = SF.groupTotal(d.eigen.groups), x = SF.groupTotal(d.extern.groups), tot = e + x;
+    const extras = (d.extras || []).filter(function (g) { return g.label; });
     let h = head(sl, 'Übersicht') + '<div class="kpis">' +
       '<div' + r(0, 'kpi hero') + '><div class="n" data-count="' + tot + '">' + tot + '</div><div class="l">Mitarbeiter gesamt</div>' + people(tot) + '</div>' +
       '<div' + r(1, 'kpi') + '>' + SF.icon('users', 'kico') + '<div class="n" data-count="' + e + '">' + e + '</div><div class="l">Eigene MA</div></div>' +
-      '<div' + r(2, 'kpi') + '>' + SF.icon('userplus', 'kico') + '<div class="n" data-count="' + x + '">' + x + '</div><div class="l">Externe MA</div></div>';
+      '<div' + r(2, 'kpi') + '>' + SF.icon('factory', 'kico') + '<div class="n" data-count="' + x + '">' + x + '</div><div class="l">Externe MA</div></div>';
     extras.slice(0, 4).forEach(function (g, j) {
       h += '<div' + r(3 + j, 'kpi small') + '><div class="n" data-count="' + (+g.count || 0) + '">' + (+g.count || 0) + '</div><div class="l">' + E(g.label) + '</div></div>';
     });
     return h + '</div>' + callout(d.note, 8);
   };
 
-  R.groups = function (sl) {
-    const d = sl.sec.data, gs = d[sl.which].filter(function (g) { return +g.count > 0; });
-    const tot = gs.reduce(function (a, g) { return a + (+g.count || 0); }, 0);
-    const cols = gs.length > 8 ? 4 : gs.length > 4 ? 4 : gs.length;
-    let h = head(sl, sl.which === 'eigen' ? 'Eigene Mitarbeiter · ' + tot : 'Externe Mitarbeiter · ' + tot) +
-      '<div class="groups" style="grid-template-columns:repeat(' + Math.max(cols, 2) + ',1fr)">';
-    gs.forEach(function (g, j) {
-      h += '<div' + r(j, 'grp') + '><div class="n" data-count="' + g.count + '">' + g.count + '<small>×</small></div><div class="l">' + E(g.label) + '</div>' + people(+g.count) + '</div>';
+  /* Ordnung & Sauberkeit: Rundgang mit Ampel */
+  R.audit = function (sl) {
+    const a = sl.sec.data.audit, it = a.items.filter(function (x) { return x.area; });
+    const cnt = { ok: 0, warn: 0, bad: 0 }; it.forEach(function (x) { cnt[x.status || 'ok']++; });
+    const score = it.length ? Math.round((cnt.ok + cnt.warn * 0.5) / it.length * 100) : 0;
+    let h = head(sl, a.title || 'Rundgang', '', 'traffic') + '<div class="audit"><div' + r(0, 'au-score') + '>' + '<div class="au-g">' + ring(score, 300, 'big') + '<div class="au-v"><span data-count="' + score + '">' + score + '<small>%</small></span></div></div><em class="au-k">Ordnungs-Score</em>' +
+      '<div class="au-leg"><span class="ok"><i></i>' + cnt.ok + ' top</span><span class="warn"><i></i>' + cnt.warn + ' geht so</span><span class="bad"><i></i>' + cnt.bad + ' nacharbeiten</span></div></div>' +
+      '<div class="au-list' + (it.length > 6 ? ' dense' : '') + '">';
+    it.forEach(function (x, j) {
+      h += '<div' + r(j + 1, 'au-r ' + (x.status || 'ok')) + '><span class="lamp"><i></i><i></i><i></i></span><div><b>' + E(x.area) + '</b>' + (x.note ? '<span>' + E(x.note) + '</span>' : '') + '</div></div>';
     });
-    return h + '</div>';
+    return h + '</div></div>';
   };
 
   R.improve = function (sl) {
@@ -187,39 +299,43 @@ SF.THEMES = { blueprint: 'Blueprint', tiefblau: 'Tiefblau' };
     return h;
   };
 
-  R.page = function (sl) {
+  R.page = function (sl, st, sf, opts) {
     const p = sl.page, L = SF.pageLayout(p), hasCall = SF.plain(p.callout).trim();
-    const H = hasCall ? 600 : 740;
+    const H = hasCall ? 600 : 740, ts = SF.pageScale(p), sp = SF.pageSplit(p);
+    const ed = opts && opts.edit, tw = Math.round(sp * 1640), iw = 1640 - tw;
+    const hs = ed ? '<div class="hdl h-scale" data-h="scale" data-page="' + p.id + '" title="Ziehen: Schrift größer/kleiner">⤡</div>' : '';
     let h = head(sl, p.heading);
+    const bodyStyle = ' style="--ts:' + ts + '"';
     if (L.kind === 'text') {
       const two = L.pts.length > 6;
-      h += '<div class="body text' + (two ? ' two' : '') + '">' + pointsHTML(L.pts, 0, sizeClass(L.pts, two ? 1.8 : 1)) + '</div>';
-    } else if (L.kind === 'split') {
-      h += '<div class="body split">' + pointsHTML(L.pts, 0, sizeClass(L.pts, 0.75)) +
-        '<div class="imgcol">' + SF.shotHTML(p.images[0], 900, H, L.pts.length, 0.9 + L.pts.length * 0.09) + '</div></div>';
+      h += '<div class="body text' + (two ? ' two' : '') + '"' + bodyStyle + '><div class="ptwrap">' + pointsHTML(L.pts, 0, sizeClass(L.pts, two ? 1.8 : 1)) + hs + '</div></div>';
+    } else if (L.kind === 'split' || L.kind === 'splitmulti') {
+      const n = p.images.length, bh = L.kind === 'split' ? H : (H - (n - 1) * 24) / n;
+      h += '<div class="body split"' + bodyStyle.replace('"', '"grid-template-columns:' + tw + 'px ' + iw + 'px;') + '><div class="ptwrap">' + pointsHTML(L.pts, 0, sizeClass(L.pts, sp / 0.44 * 0.75)) + hs + '</div>' +
+        '<div class="imgcol' + (n > 1 ? ' stack' : '') + '">' + p.images.map(function (im, j) { return SF.shotHTML(im, iw, bh, L.pts.length + j, 0.9 + L.pts.length * 0.09 + j * 0.3); }).join('') + '</div>' +
+        (ed ? '<div class="hdl h-split" data-h="split" data-page="' + p.id + '" style="left:' + (tw + 30) + 'px" title="Ziehen: Aufteilung Text / Bild"></div>' : '') + '</div>';
     } else if (L.kind === 'image') {
       h += '<div class="body solo">' + SF.shotHTML(p.images[0], 1680, H, 0, 0.9) + '</div>';
-    } else if (L.kind === 'images') {
+    } else {
       const n = p.images.length, cols = n <= 3 ? n : Math.ceil(n / 2), rows = n <= 3 ? 1 : 2;
       const bw = (1680 - (cols - 1) * 36) / cols, bh = (H - (rows - 1) * 36) / rows;
       h += '<div class="body grid" style="grid-template-columns:repeat(' + cols + ',1fr)">' + p.images.map(function (im, j) { return '<div class="cell">' + SF.shotHTML(im, bw, bh, j, 0.9 + j * 0.2) + '</div>'; }).join('') + '</div>';
-    } else {
-      const n = p.images.length, bh = (H - (n - 1) * 24) / n;
-      h += '<div class="body split">' + pointsHTML(L.pts, 0, sizeClass(L.pts, 0.75)) + '<div class="imgcol stack">' +
-        p.images.map(function (im, j) { return SF.shotHTML(im, 900, bh, L.pts.length + j, 0.9 + j * 0.3); }).join('') + '</div></div>';
     }
     return h + calloutHTML(p.callout, 9);
   };
 
-  R.end = function (sl, st) {
-    const xm = sl.sf.xmas;
-    return '<div class="end"><div>' + SF.icon(xm ? 'tree' : 'chat', 'end-ico') +
-      '<h1' + r(0) + '>' + E(xm ? 'Frohe Weihnachten & danke für ' + sl.sf.date.slice(0, 4) + '!' : (st.endTitle || 'Danke für eure Aufmerksamkeit')) + '</h1>' +
-      '<p' + r(1) + '>' + E(xm ? 'Erholsame Feiertage und einen guten Rutsch.' : (st.endSub || '')) + '</p></div></div>';
+  R.end = function (sl, st, sf) {
+    const d = (sl.sec && sl.sec.data) || SF.defaultData('end'), xm = sf.xmas;
+    const title = d.title || (xm ? 'Frohe Weihnachten & danke für ' + sf.date.slice(0, 4) + '!' : (st.endTitle || 'Danke für eure Aufmerksamkeit'));
+    const sub = d.sub || (xm ? 'Erholsame Feiertage und einen guten Rutsch.' : (st.endSub || ''));
+    const ic = xm && (!d.icon || d.icon === 'chat') ? 'tree' : (d.icon || 'chat');
+    return '<div class="end"><div>' + SF.icon(ic, 'end-ico') +
+      '<h1' + r(0) + '>' + E(title) + '</h1>' + (sub ? '<p' + r(1) + '>' + E(sub) + '</p>' : '') + '</div></div>' +
+      (xm && d.santa !== false ? '<div class="santa">' + SF.SANTA_SVG + '</div>' : '');
   };
 
-  SF.renderSlide = function (sl, st) {
-    return '<section class="slide t-' + sl.type + '" data-type="' + sl.type + '">' + R[sl.type](sl, st || {}) + '</section>';
+  SF.renderSlide = function (sl, st, sf, opts) {
+    return '<section class="slide t-' + sl.type + '" data-type="' + sl.type + '">' + R[sl.type](sl, st || {}, sf || sl.sf, opts || {}) + '</section>';
   };
 
   /* ---------- Stage ---------- */
@@ -238,12 +354,12 @@ SF.THEMES = { blueprint: 'Blueprint', tiefblau: 'Tiefblau' };
     this.slides = SF.buildSlides(sf, settings);
     this.cur = -1;
     const stage = document.createElement('div');
-    stage.className = 'stage th-' + (sf.theme || 'blueprint') + (sf.xmas ? ' xmas' : '') + (opts.static ? ' static' : '');
+    stage.className = 'stage th-' + (sf.theme || 'blueprint') + ' look-' + (sf.look || 'industrie') + (sf.xmas ? ' xmas' : '') + (opts.static ? ' static' : '') + (opts.edit ? ' edit' : '');
     if (+opts.auto > 0) stage.style.setProperty('--autodur', Math.max(0.6, +opts.auto - 0.4) + 's');
     stage.innerHTML = '<div class="bgfx"><div class="blob a"></div><div class="blob b"></div><div class="corner tl"></div><div class="corner tr"></div><div class="corner bl"></div><div class="corner br"></div><div class="sheet"></div></div>' +
       (sf.xmas ? '<canvas class="snow" width="1920" height="1080"></canvas><div class="lights">' + lightsSvg() + '</div>' : '') +
-      '<div class="logo"><img src="' + SF.LOGO + '" alt="GROB"></div>' +
-      this.slides.map(function (s) { return SF.renderSlide(s, settings); }).join('') +
+      '<div class="logo" aria-label="GROB"><i style="-webkit-mask-image:url(' + SF.LOGO_MASK + ');mask-image:url(' + SF.LOGO_MASK + ')"></i></div>' +
+      this.slides.map(function (s) { return SF.renderSlide(s, settings, sf, opts); }).join('') +
       '<div class="foot"><span class="fdate">' + (sf.xmas ? 'Weihnachts-Shopfloor' : 'Shopfloor') + ' · ' + SF.fmtDate(sf.date) + ' · KW ' + SF.isoWeek(sf.date) + '</span><span class="fpage"></span></div>' +
       '<div class="progress"></div><div class="scan"></div>';
     host.innerHTML = '';

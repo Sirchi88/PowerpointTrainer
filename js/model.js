@@ -89,10 +89,13 @@ SF.runs = function (html) {
   return out;
 };
 
-/* Ältere Daten (reiner Text) auf das neue Format bringen. */
+/* Ältere Daten auf das aktuelle Format bringen. */
 SF.migrate = function (app) {
+  app.settings = Object.assign(SF.defaultSettings(), app.settings || {});
   const fixSf = function (sf) {
+    if (!sf.look) sf.look = app.settings.defaultLook || 'industrie';
     (sf.sections || []).forEach(function (s) {
+      s.data = s.data || {};
       (s.pages || []).forEach(function (p) {
         (p.points || []).forEach(function (pt) {
           if (!pt.fmt) { pt.text = SF.esc(pt.text || ''); pt.sub = SF.esc(pt.sub || ''); pt.fmt = 1; }
@@ -100,47 +103,112 @@ SF.migrate = function (app) {
         });
         if (!p.calloutFmt) { p.callout = SF.esc(p.callout || '').replace(/\n/g, '<br>'); p.calloutFmt = 1; }
       });
+      if (s.kind === 'auslastung' && !s.data.chart) {
+        const o = s.data, n = SF.defaultData('auslastung');
+        n.chart.title = o.chartTitle || 'Auslastung'; n.chart.unit = o.unit === '%' ? '%' : (o.unit || 'Vorgänge');
+        n.chart.capacity = o.capacity === 100 && o.unit !== '%' ? '' : (o.capacity || ''); n.chart.weeks = o.weeks || [];
+        if (o.summary) n.chart.notes = [SF.newPoint(o.summary)];
+        n.prod.show = false;
+        s.data = n;
+      }
+      if (s.kind === 'personal' && Array.isArray(s.data.eigen)) {
+        const o = s.data, n = SF.defaultData('personal');
+        const conv = function (arr, icon) { return arr.map(function (g) { const x = SF.newGroup(g.label, icon); x.count = g.count === 0 ? '' : g.count; return x; }); };
+        if (o.eigen.some(function (g) { return +g.count > 0; })) n.eigen.groups = conv(o.eigen, 'users');
+        if (o.extern.length) n.extern.groups = conv(o.extern, 'factory');
+        n.extras = o.extras || n.extras; n.note = o.note || ''; n.kpi = false;
+        if (o.note) n.extern.notes = SF.esc(o.note);
+        s.data = n;
+      }
+      if (s.tpl === 'projekte' && s.kind === 'standard') { s.kind = 'projekte'; s.data = SF.defaultData('projekte'); }
+      if (s.tpl === 'ordnung' && !s.data.audit) s.data.audit = SF.defaultData('standard', 'ordnung').audit;
     });
+    SF.normalize(sf, app.settings);
   };
   (app.shopfloors || []).forEach(fixSf);
   (app.templates || []).forEach(function (t) { fixSf(t.sf); });
   if (!app.templates) app.templates = [];
-  app.settings = Object.assign(SF.defaultSettings(), app.settings || {});
   return app;
 };
 
 SF.SECTION_TEMPLATES = {
+  deckblatt:    { kind: 'cover', title: 'Deckblatt', icon: 'flag', fixed: true },
+  agenda:       { kind: 'agenda', title: 'Agenda', icon: 'list', fixed: true },
   einleitung:   { kind: 'standard', title: 'Einleitung Shopfloor', icon: 'flag' },
   ordnung:      { kind: 'standard', title: 'Ordnung & Sauberkeit', icon: 'broom' },
   arbeit:       { kind: 'standard', title: 'Arbeitssituation', icon: 'clock', subtitle: 'Kurzarbeit · Mehrarbeit · Betriebsurlaub' },
   programm:     { kind: 'auslastung', title: 'Wochenprogramm & Auslastung', icon: 'chart' },
-  projekte:     { kind: 'standard', title: 'Projektübersicht', icon: 'folder' },
+  projekte:     { kind: 'projekte', title: 'Projektübersicht', icon: 'folder' },
   organisation: { kind: 'standard', title: 'Organisation & Arbeitssicherheit', icon: 'helmet' },
   personal:     { kind: 'personal', title: 'Personalstatus', icon: 'users' },
   verbesserung: { kind: 'verbesserung', title: 'Verbesserung der Woche', icon: 'bulb' },
   allgemeines:  { kind: 'standard', title: 'Allgemeines', icon: 'info' },
   jahr:         { kind: 'standard', title: 'Jahresrückblick', icon: 'star' },
-  frei:         { kind: 'standard', title: 'Neues Thema', icon: 'megaphone' }
+  frei:         { kind: 'standard', title: 'Neues Thema', icon: 'megaphone' },
+  abschluss:    { kind: 'end', title: 'Abschluss', icon: 'chat', fixed: true }
 };
-SF.DEFAULT_ORDER = ['einleitung', 'ordnung', 'arbeit', 'programm', 'projekte', 'organisation', 'personal', 'verbesserung', 'allgemeines'];
+SF.DEFAULT_ORDER = ['deckblatt', 'agenda', 'einleitung', 'ordnung', 'arbeit', 'programm', 'projekte', 'organisation', 'personal', 'verbesserung', 'allgemeines', 'abschluss'];
+SF.FIXED_KINDS = ['cover', 'agenda', 'end'];
+SF.isFixed = function (s) { return SF.FIXED_KINDS.indexOf(s.kind) >= 0; };
+
+/* Standard-Gruppen Personalstatus (nur Bezeichnungen, Zahlen trägt man selbst ein) */
+SF.PERSONAL_EIGEN = [
+  ['Arbeitsvorbereitung / Support', 'support'], ['Führungskräfte', 'leader'], ['Mechanische Aufbauzelle', 'robot'],
+  ['Änderungstrupp', 'cabinet'], ['Pultebau', 'desk'], ['Verdrahten', 'wiring'],
+  ['Vorübergehend ausgeliehene Mitarbeiter', 'lent', true], ['Durchläufer Quali im Schnitt', 'growth'], ['Durchläufer Azubi', 'apprentice']
+];
+SF.newGroup = function (label, icon, flag) { return { id: SF.uid(), label: label || '', count: '', icon: icon || 'users', note: '', flag: !!flag, sum: true }; };
+SF.newProdRow = function (label) { return { id: SF.uid(), label: label || '', plan: '', done: '', pct: '', note: '' }; };
+SF.newProject = function () { return { id: SF.uid(), kunde: '', projekt: '', note: '' }; };
+
+SF.defaultData = function (kind, tplKey) {
+  if (kind === 'cover') return { kicker: '', title: 'Shopfloor', subline: '', tag: '', art: 'cabinet', showPresenter: true };
+  if (kind === 'agenda') return { title: 'Agenda', sub: '', style: 'kacheln' };
+  if (kind === 'end') return { title: '', sub: '', icon: 'chat', santa: true };
+  if (kind === 'auslastung') return {
+    prod: { show: true, title: 'Produktionssitzung', kw: '', rows: [SF.newProdRow('Rückmeldequote Schaltschrank'), SF.newProdRow('Rückmeldequote Bedienpult')], ref: null },
+    chart: { show: true, title: 'Auslastung', unit: 'Vorgänge', capacity: '', weeks: [], notes: [], src: null }
+  };
+  if (kind === 'projekte') return {
+    groups: [{ id: SF.uid(), title: 'Laufende Projekte', icon: 'list', rows: [SF.newProject()] }, { id: SF.uid(), title: 'Kommende Projekte', icon: 'next', rows: [SF.newProject()] }],
+    extra: { title: 'Allgemein Bereich Zerspanung', icon: 'gear', text: '' }
+  };
+  if (kind === 'personal') return {
+    eigen: { title: 'Personalstatus Eigen', groups: SF.PERSONAL_EIGEN.map(function (g) { return SF.newGroup(g[0], g[1], g[2]); }), notes: '' },
+    extern: { title: 'Personalstatus Extern', groups: [SF.newGroup('', 'factory')], notes: '' },
+    kpi: false, extras: [{ id: SF.uid(), label: 'Krank', count: 0 }, { id: SF.uid(), label: 'Urlaub', count: 0 }], note: ''
+  };
+  if (kind === 'verbesserung') return { problem: '', loesung: '', von: '', before: null, after: null };
+  if (tplKey === 'ordnung') return { audit: { show: false, title: 'Rundgang', items: [] } };
+  return {};
+};
 
 SF.newSection = function (tplKey) {
   const t = SF.SECTION_TEMPLATES[tplKey] || SF.SECTION_TEMPLATES.frei;
-  const s = { id: SF.uid(), tpl: tplKey, kind: t.kind, title: t.title, subtitle: t.subtitle || '', icon: t.icon, enabled: true, pages: [SF.newPage()], data: {} };
-  if (t.kind === 'auslastung') s.data = { chartTitle: 'Auslastung', unit: '%', capacity: 100, weeks: [], summary: '' };
-  if (t.kind === 'personal') s.data = {
-    eigen: [{ id: SF.uid(), label: 'Arbeitsvorbereitung / Support', count: 0 }, { id: SF.uid(), label: 'Führungskräfte', count: 0 }],
-    extern: [], extras: [{ id: SF.uid(), label: 'Krank', count: 0 }, { id: SF.uid(), label: 'Urlaub', count: 0 }], note: ''
-  };
-  if (t.kind === 'verbesserung') s.data = { problem: '', loesung: '', von: '', before: null, after: null };
+  const s = { id: SF.uid(), tpl: tplKey, kind: t.kind, title: t.title, subtitle: t.subtitle || '', icon: t.icon, enabled: true, pages: t.fixed ? [] : [SF.newPage()], data: SF.defaultData(t.kind, tplKey) };
   if (tplKey === 'einleitung') s.enabled = false;
   return s;
+};
+
+/* Feste Blöcke (Deckblatt, Agenda, Abschluss) sicherstellen und an ihren Platz setzen. */
+SF.normalize = function (sf, settings) {
+  const find = function (k) { return sf.sections.find(function (s) { return s.kind === k; }); };
+  let cover = find('cover'), agenda = find('agenda'), end = find('end');
+  if (!cover) { cover = SF.newSection('deckblatt'); if (sf.title) cover.data.title = sf.title; }
+  if (!agenda) agenda = SF.newSection('agenda');
+  if (!end) {
+    end = SF.newSection('abschluss');
+    if (settings) { if (settings.endTitle && settings.endTitle !== 'Danke für eure Aufmerksamkeit') end.data.title = settings.endTitle; if (settings.endSub && settings.endSub !== 'Noch Fragen, Wünsche, Anregungen?') end.data.sub = settings.endSub; }
+  }
+  cover.enabled = true;
+  sf.sections = [cover, agenda].concat(sf.sections.filter(function (s) { return !SF.isFixed(s); }), [end]);
+  return sf;
 };
 
 SF.newShopfloor = function (settings) {
   const date = SF.nextFriday();
   return {
-    id: SF.uid(), date: date, theme: (settings && settings.defaultTheme) || 'blueprint', xmas: false,
+    id: SF.uid(), date: date, theme: (settings && settings.defaultTheme) || 'blueprint', look: (settings && settings.defaultLook) || 'industrie', xmas: false,
     title: 'Shopfloor', created: Date.now(), updated: Date.now(),
     sections: SF.DEFAULT_ORDER.map(SF.newSection)
   };
@@ -159,14 +227,18 @@ SF.copyShopfloor = function (src, withImages) {
       if (!withImages) p.images = [];
       p.images.forEach(function (im) { im.id = SF.uid(); im.stale = true; });
     });
-    if (s.kind === 'verbesserung') s.data = { problem: '', loesung: '', von: '', before: null, after: null };
+    if (s.kind === 'verbesserung') s.data = SF.defaultData('verbesserung');
+    if (s.kind === 'auslastung') { s.data.prod.kw = ''; s.data.prod.ref = null; s.data.chart.src = null; }
   });
   return c;
 };
 SF.addDays = function (s, n) { const d = new Date(s + 'T12:00:00'); d.setDate(d.getDate() + n); return SF.ymd(d); };
 
+SF.LOOKS = { industrie: 'Industrie', glas: 'Glas', kontrast: 'Kontrast' };
+SF.AGENDA_STYLES = { kacheln: 'Kacheln', zeitstrahl: 'Zeitstrahl', liste: 'Liste' };
+
 SF.defaultSettings = function () {
-  return { presenter: '', role: 'Meister', dept: 'Elektromontage', defaultTheme: 'blueprint', endTitle: 'Danke für eure Aufmerksamkeit', endSub: 'Noch Fragen, Wünsche, Anregungen?', autoAdvance: 2, photo: null };
+  return { presenter: '', role: 'Meister', dept: 'Elektromontage', defaultTheme: 'blueprint', defaultLook: 'industrie', endTitle: 'Danke für eure Aufmerksamkeit', endSub: 'Noch Fragen, Wünsche, Anregungen?', autoAdvance: 2, photo: null };
 };
 
 /* ---------- Speicher (IndexedDB) ---------- */
@@ -215,9 +287,9 @@ SF.SEASON_IDEAS = function (dateStr) {
 /* Hinweise zum aktuellen Stand (Prüfung vor dem Shopfloor). */
 SF.checks = function (sf) {
   const out = [];
-  sf.sections.filter(function (s) { return s.enabled; }).forEach(function (s) {
+  sf.sections.filter(function (s) { return s.enabled && !SF.isFixed(s); }).forEach(function (s) {
     if (!SF.sectionHasContent(s)) out.push({ sec: s.id, text: '„' + s.title + '“ ist noch leer.' });
-    if (s.kind === 'auslastung' && s.data.weeks.length === 0 && !s.pages.some(function (p) { return p.images.length; })) out.push({ sec: s.id, text: 'Auslastung: keine Wochenwerte und kein Screenshot.' });
+    if (s.kind === 'auslastung' && s.data.chart.show && !s.data.chart.weeks.length) out.push({ sec: s.id, text: 'Auslastung: noch kein Diagramm (Screenshot einlesen).' });
     if (s.tpl === 'organisation' && !JSON.stringify(s.pages).toLowerCase().includes('sicherheit')) out.push({ sec: s.id, text: 'Arbeitssicherheit noch nicht erwähnt.' });
   });
   const stale = SF.imageSlots(sf).filter(function (x) { return x.img && x.img.stale; }).length;
@@ -225,51 +297,60 @@ SF.checks = function (sf) {
   return out;
 };
 
-/* Automatischer Text für die Auslastung. */
-SF.autoSummary = function (d) {
-  const w = d.weeks.filter(function (x) { return x.kw && x.value !== '' && x.value != null; });
-  if (!w.length) return '';
-  const cap = +d.capacity || 100, over = w.filter(function (x) { return +x.value > cap; });
-  const max = w.reduce(function (a, b) { return +b.value > +a.value ? b : a; });
-  const min = w.reduce(function (a, b) { return +b.value < +a.value ? b : a; });
-  const avg = Math.round(w.reduce(function (a, b) { return a + +b.value; }, 0) / w.length);
-  let t = '';
-  if (over.length) t += over.map(function (x) { return x.kw; }).join(', ') + ' über Kapazität (Spitze ' + max.kw + ' mit ' + max.value + ' ' + d.unit + '). ';
-  else t += 'Alle Wochen im Rahmen der Kapazität. ';
-  t += 'Ø ' + avg + ' ' + d.unit + ', schwächste Woche ' + min.kw + ' (' + min.value + ' ' + d.unit + ').';
-  return t;
+/* ---------- Zahlen ---------- */
+SF.num = function (v) { if (v === '' || v == null) return null; const n = +String(v).replace(',', '.'); return isNaN(n) ? null : n; };
+SF.prodPct = function (r) {
+  const p = SF.num(r.pct); if (p != null) return Math.round(p);
+  const a = SF.num(r.plan), b = SF.num(r.done);
+  return a ? Math.round(b / a * 100) : null;
 };
+SF.groupTotal = function (gs) { return gs.reduce(function (a, g) { return a + (g.sum === false ? 0 : (SF.num(g.count) || 0)); }, 0); };
+SF.kwLabel = function (kw) { const n = String(kw).match(/\d+/); return n ? 'KW ' + String(+n[0]).padStart(2, '0') : String(kw); };
 
 /* ---------- Inhalt prüfen ---------- */
 SF.pointHas = function (x) { return !!((x.title || '').trim() || SF.plain(x.text).trim()); };
 SF.pageHasContent = function (p) { return !!(p.heading.trim() || SF.plain(p.callout).trim() || p.images.length || p.points.some(SF.pointHas)); };
+SF.prodHas = function (d) { return d.prod.show && d.prod.rows.some(function (r) { return r.label && (SF.prodPct(r) != null || SF.plain(r.note).trim()); }); };
+SF.chartHas = function (d) { return d.chart.show && d.chart.weeks.some(function (w) { return w.kw && SF.num(w.value) != null; }); };
+SF.projHas = function (d) { return d.groups.some(function (g) { return g.rows.some(function (r) { return (r.kunde || r.projekt).trim(); }); }) || !!SF.plain(d.extra.text).trim(); };
+SF.persHas = function (part) { return part.groups.some(function (g) { return g.label && SF.num(g.count) > 0; }); };
+SF.auditHas = function (d) { return d && d.audit && d.audit.show && d.audit.items.some(function (i) { return i.area; }); };
 SF.sectionHasContent = function (s) {
+  if (SF.isFixed(s)) return true;
   if (s.pages.some(SF.pageHasContent)) return true;
-  if (s.kind === 'auslastung') return s.data.weeks.length > 0;
-  if (s.kind === 'personal') return s.data.eigen.concat(s.data.extern).some(function (g) { return +g.count > 0; });
+  if (s.kind === 'auslastung') return SF.prodHas(s.data) || SF.chartHas(s.data);
+  if (s.kind === 'projekte') return SF.projHas(s.data);
+  if (s.kind === 'personal') return SF.persHas(s.data.eigen) || SF.persHas(s.data.extern);
   if (s.kind === 'verbesserung') return !!(s.data.problem || s.data.loesung || s.data.before || s.data.after);
+  if (SF.auditHas(s.data)) return true;
   return false;
 };
 
 /* ---------- Folien aufbauen ---------- */
 SF.buildSlides = function (sf, settings) {
   const slides = [];
-  const secs = sf.sections.filter(function (s) { return s.enabled; });
-  slides.push({ type: 'title', sf: sf });
-  if (secs.length > 1) slides.push({ type: 'agenda', secs: secs });
+  const fx = function (k) { return sf.sections.find(function (s) { return s.kind === k; }); };
+  const cover = fx('cover'), agenda = fx('agenda'), end = fx('end');
+  const secs = sf.sections.filter(function (s) { return s.enabled && !SF.isFixed(s); });
+  slides.push({ type: 'title', sf: sf, sec: cover });
+  if (agenda && agenda.enabled && secs.length > 1) slides.push({ type: 'agenda', secs: secs, sec: agenda });
   secs.forEach(function (s, i) {
     const base = { sec: s, num: i + 1, total: secs.length };
-    slides.push(Object.assign({ type: 'section' }, base));
-    if (s.kind === 'auslastung' && s.data.weeks.length) slides.push(Object.assign({ type: 'chart' }, base));
-    if (s.kind === 'personal' && SF.sectionHasContent(s)) {
-      slides.push(Object.assign({ type: 'kpi' }, base));
-      if (s.data.eigen.some(function (g) { return +g.count > 0; })) slides.push(Object.assign({ type: 'groups', which: 'eigen' }, base));
-      if (s.data.extern.some(function (g) { return +g.count > 0; })) slides.push(Object.assign({ type: 'groups', which: 'extern' }, base));
+    const add = function (o) { slides.push(Object.assign(o, base)); };
+    add({ type: 'section' });
+    const d = s.data;
+    if (s.kind === 'auslastung') { if (SF.prodHas(d)) add({ type: 'prod' }); if (SF.chartHas(d)) add({ type: 'chart' }); }
+    if (s.kind === 'projekte' && SF.projHas(d)) add({ type: 'projects' });
+    if (s.kind === 'personal') {
+      if (d.kpi && (SF.persHas(d.eigen) || SF.persHas(d.extern))) add({ type: 'kpi' });
+      if (SF.persHas(d.eigen)) add({ type: 'staff', which: 'eigen' });
+      if (SF.persHas(d.extern)) add({ type: 'staff', which: 'extern' });
     }
-    if (s.kind === 'verbesserung' && (s.data.problem || s.data.loesung || s.data.before || s.data.after)) slides.push(Object.assign({ type: 'improve' }, base));
-    s.pages.filter(SF.pageHasContent).forEach(function (p) { slides.push(Object.assign({ type: 'page', page: p }, base)); });
+    if (SF.auditHas(d)) add({ type: 'audit' });
+    if (s.kind === 'verbesserung' && (d.problem || d.loesung || d.before || d.after)) add({ type: 'improve' });
+    s.pages.filter(SF.pageHasContent).forEach(function (p) { add({ type: 'page', page: p }); });
   });
-  slides.push({ type: 'end', sf: sf });
+  if (!end || end.enabled) slides.push({ type: 'end', sf: sf, sec: end });
   slides.forEach(function (sl, i) { sl.index = i; sl.count = slides.length; });
   return slides;
 };
@@ -284,6 +365,9 @@ SF.pageLayout = function (p) {
   if (n === 1) return { kind: 'split', pts: pts };
   return { kind: 'splitmulti', pts: pts };
 };
+/* Aufteilung Text/Bild (Anteil Text an 1700 px) und Schriftfaktor einer Folie */
+SF.pageSplit = function (p) { return Math.min(0.72, Math.max(0.28, +p.split || 0.44)); };
+SF.pageScale = function (p) { return Math.min(1.7, Math.max(0.6, +p.scale || 1)); };
 
 /* ---------- Screenshot-Plätze (für „Screenshots aktualisieren“) ---------- */
 SF.imageSlots = function (sf) {
