@@ -18,6 +18,9 @@ window.SF = window.SF || {};
     p.cfg = p.fg; p.cmuted = p.muted; p.cacc = p.acc; p.cwarn = p.warn; p.cok = p.ok; p.cbad = p.bad; p.conacc = p.onacc;
     if (look === 'industrie') Object.assign(p, { hf: 'Bahnschrift SemiBold', bf: 'Bahnschrift', hb: false, upper: true, card: '021026', cardT: 26, cline: null, rad: 0, strip: true });
     else if (look === 'glas') Object.assign(p, { hf: 'Segoe UI Semibold', bf: 'Segoe UI', hb: false, upper: false, card: 'FFFFFF', cardT: 87, cline: 'FFFFFF', clineT: 78, rad: 28, strip: false });
+    else if (look === 'neon') Object.assign(p, { hf: 'Segoe UI Semibold', bf: 'Segoe UI', hb: true, upper: true, card: '000616', cardT: 42, cline: p.acc, clineT: 0, clineW: 2, rad: 16, strip: false, glow: p.acc });
+    else if (look === 'minimal') Object.assign(p, { hf: 'Segoe UI Light', bf: 'Segoe UI', hb: false, upper: false, card: 'FFFFFF', cardT: 95, cline: null, rad: 0, strip: true, stripW: 3 });
+    else if (look === 'kachel') Object.assign(p, { hf: 'Segoe UI Black', bf: 'Segoe UI', hb: false, upper: false, card: sf.theme === 'tiefblau' ? '0B2F66' : '0F3D7A', cardT: 0, cline: null, rad: 6, strip: true, stripW: 14 });
     else Object.assign(p, { hf: 'Segoe UI', bf: 'Segoe UI', hb: true, upper: false, card: 'F4F8FE', cardT: 0, cline: null, rad: 12, strip: true,
       cfg: '0B2148', cmuted: '4D6488', cacc: sf.xmas ? 'B3122E' : '0D62C4', cwarn: 'D9811A', cok: '14935A', cbad: 'D0142C', conacc: 'FFFFFF' });
     p.dark = look === 'kontrast';
@@ -91,12 +94,13 @@ window.SF = window.SF || {};
     s.addShape(round ? 'roundRect' : 'rect', Object.assign({
       x: X(x), y: X(y), w: X(w), h: X(h),
       fill: o.fill ? { color: o.fill, transparency: o.fillT || 0 } : { color: P.card, transparency: P.cardT },
-      line: o.ring ? { color: o.ring, width: 2.5 } : P.cline ? { color: P.cline, width: 1, transparency: P.clineT } : { type: 'none' },
-      shadow: P.dark ? { type: 'outer', color: '000000', opacity: 0.35, blur: 14, offset: 6, angle: 90 } : undefined
+      line: o.ring ? { color: o.ring, width: 2.5 } : P.cline ? { color: o.acc && P.glow ? o.acc : P.cline, width: P.clineW || 1, transparency: P.clineT } : { type: 'none' },
+      shadow: P.glow ? { type: 'outer', color: o.acc || P.glow, opacity: 0.5, blur: 18, offset: 0, angle: 90 } : P.dark ? { type: 'outer', color: '000000', opacity: 0.35, blur: 14, offset: 6, angle: 90 } : undefined
     }, round ? { rectRadius: X(Math.min(P.rad, h / 2, w / 2)) } : {}, o.name ? { objectName: o.name } : {}));
     if (P.strip && o.strip !== false) {
-      if ((o.strip || 'left') === 'left') s.addShape('rect', { x: X(x), y: X(y), w: X(10), h: X(h), fill: { color: acc }, line: { type: 'none' } });
-      else s.addShape('rect', { x: X(x), y: X(y), w: X(w), h: X(8), fill: { color: acc }, line: { type: 'none' } });
+      const sw = P.stripW || 10;
+      if ((o.strip || 'left') === 'left') s.addShape('rect', { x: X(x), y: X(y), w: X(sw), h: X(h), fill: { color: acc }, line: { type: 'none' } });
+      else s.addShape('rect', { x: X(x), y: X(y), w: X(w), h: X(Math.max(2, sw * 0.8)), fill: { color: acc }, line: { type: 'none' } });
     }
   }
   function rect(s, x, y, w, h, color, t) { s.addShape('rect', { x: X(x), y: X(y), w: X(w), h: X(Math.max(1, h)), fill: { color: color, transparency: t || 0 }, line: { type: 'none' } }); }
@@ -119,7 +123,88 @@ window.SF = window.SF || {};
   }
 
   function fitBox(w, h, maxW, maxH) { const k = Math.min(maxW / w, maxH / h); return { w: w * k, h: h * k }; }
+  /* Diagramm aus Screenshot im Folien-Stil (wie SF.chartHTML) */
+  let CTX = null, PT_ANIM = 'slide';
+  function chartShapes(s, P, c, x, y, w, h) {
+    const it = SF.chartItems(c), n = it.length, type = c.type || 'col';
+    const vals = it.map(function (q) { return SF.num(q.value) || 0; }), max = Math.max.apply(null, vals.concat([0])) * 1.12 || 1;
+    const series = c.colors && c.colors.length > 1, scol = [P.cacc, P.cwarn, P.cok, P.cmuted];
+    const colr = function (q) { return series ? scol[q.s || 0] || P.cacc : P.cacc; };
+    const fv = function (v) { return v === '' || v == null ? '' : String(v).replace('.', ',') + (c.unit === '%' ? '%' : ''); };
+    const cur = function (q) { return c.hl !== false && SF.chartKwNum(q.label) === CTX.curKw; };
+    const an0 = CTX.an;
+    card(s, P, x, y, w, h, { strip: false });
+    let top = y + 26;
+    if (c.title) {
+      T(s, c.title, 34, { x: x + 34, y: top, w: w - 68, h: 46, color: P.cfg, font: P.hf, bold: P.hb, valign: 'middle' });
+      if (c.unit && c.unit !== '%') T(s, c.unit, 20, { x: x + w - 234, y: top + 8, w: 200, h: 32, color: P.cmuted, font: MONO, align: 'right', valign: 'middle' });
+      top += 60;
+    }
+    const bottom = y + h - 22, L = x + 40, R = x + w - 40;
+    const vfs = Math.max(16, Math.min(34, 900 / Math.max(n, 1) / 3.2)), lfs = Math.max(13, Math.min(24, 900 / Math.max(n, 1) / 4));
+    if (type === 'kpi') {
+      const cols = Math.max(1, Math.min(n, Math.floor((R - L) / 240))), rows = Math.ceil(n / cols), g = 18;
+      const tw = (R - L - g * (cols - 1)) / cols, th = Math.min(220, (bottom - top - g * (rows - 1)) / rows), oy = top + (bottom - top - rows * th - g * (rows - 1)) / 2;
+      it.forEach(function (q, j) {
+        const tx = L + (j % cols) * (tw + g), ty = oy + Math.floor(j / cols) * (th + g), cc = colr(q);
+        CTX.an = 'a~' + (400 + j * 120);
+        s.addShape('rect', { x: X(tx), y: X(ty), w: X(tw), h: X(th), fill: { color: P.cfg, transparency: 94 }, line: cur(q) ? { color: P.cfg, width: 2 } : { type: 'none' } });
+        rect(s, tx, ty, tw, 6, cc);
+        T(s, fv(q.value), 64, { x: tx, y: ty + th * 0.18, w: tw, h: th * 0.45, color: cc, font: P.hf, bold: true, align: 'center', valign: 'middle', extra: { fit: 'shrink' } });
+        T(s, q.label || '', 24, { x: tx + 10, y: ty + th * 0.63, w: tw - 20, h: th * 0.3, color: P.cmuted, font: P.bf, align: 'center', valign: 'top', extra: { fit: 'shrink' } });
+      });
+    } else if (type === 'bar') {
+      const lw = Math.max(120, (R - L) * 0.22), rh = Math.min(90, (bottom - top) / Math.max(n, 1)), oy = top + ((bottom - top) - rh * n) / 2;
+      const tw = R - L - lw - 18 - 110;
+      it.forEach(function (q, j) {
+        const ry = oy + j * rh, bh = rh * 0.62, bw = Math.max(2, vals[j] / max * tw), cc = colr(q);
+        T(s, q.label || '', 26, { x: L, y: ry, w: lw, h: rh, color: P.cfg, font: P.bf, align: 'right', valign: 'middle', bold: cur(q), extra: { fit: 'shrink' } });
+        CTX.an = 'a~' + (400 + j * 90);
+        s.addShape('rect', { x: X(L + lw + 18), y: X(ry + (rh - bh) / 2), w: X(bw), h: X(bh), fill: { color: cc, transparency: cur(q) ? 0 : 25 }, line: cur(q) ? { color: P.cfg, width: 2 } : { type: 'none' } });
+        T(s, fv(q.value), 30, { x: L + lw + 18 + bw + 14, y: ry, w: 160, h: rh, color: P.cfg, font: P.hf, valign: 'middle' });
+        CTX.an = an0;
+      });
+    } else {
+      const pt = top + 46, pb = bottom - 50, slot = (R - L) / Math.max(n, 1);
+      lineSh(s, L, pb, R, pb, P.cfg, 1.5, { transparency: 60 });
+      const pts = it.map(function (q, j) { return [type === 'line' ? (n > 1 ? L + j * (R - L) / (n - 1) : (L + R) / 2) : L + slot * (j + 0.5), pb - vals[j] / max * (pb - pt)]; });
+      if (type === 'line') {
+        CTX.an = 'a~400';
+        for (let j = 1; j < n; j++) lineSh(s, pts[j - 1][0], pts[j - 1][1], pts[j][0], pts[j][1], P.cacc, 2.5);
+      }
+      it.forEach(function (q, j) {
+        const px = pts[j][0], py = pts[j][1], cc = colr(q), cu = cur(q);
+        CTX.an = 'a~' + (400 + j * 80);
+        if (type === 'line') {
+          const r = cu ? 13 : 9;
+          s.addShape('ellipse', { x: X(px - r), y: X(py - r), w: X(2 * r), h: X(2 * r), fill: { color: cu ? P.cfg : P.cacc }, line: { color: P.card, width: 2 } });
+        } else {
+          const bw = slot * 0.62;
+          s.addShape(P.rad > 0 ? 'roundRect' : 'rect', Object.assign({ x: X(px - bw / 2), y: X(py), w: X(bw), h: X(Math.max(2, pb - py)), fill: { color: cc, transparency: cu ? 0 : 25 }, line: cu ? { color: P.cfg, width: 2 } : { type: 'none' } }, P.rad > 0 ? { rectRadius: X(Math.min(P.rad / 4, bw / 2)) } : {}));
+        }
+        T(s, fv(q.value), vfs, { x: px - slot / 2 - 20, y: py - vfs * 1.5 - 8, w: slot + 40, h: vfs * 1.5, color: P.cfg, font: P.hf, bold: true, align: 'center', valign: 'bottom' });
+        T(s, q.label || '', lfs, { x: px - slot / 2 - 20, y: pb + 10, w: slot + 40, h: lfs * 1.4, color: cu ? P.cfg : P.cmuted, font: MONO, bold: cu, align: 'center' });
+        if (cu && type !== 'line') T(s, 'aktuell', lfs * 0.7, { x: px - slot / 2 - 20, y: pb + 10 + lfs * 1.35, w: slot + 40, h: lfs, color: P.cacc, font: MONO, align: 'center' });
+      });
+    }
+    CTX.an = an0;
+    if (series && c.legend && c.legend.some(Boolean)) {
+      let lx = R;
+      c.colors.map(function (col, k) { return k; }).reverse().forEach(function (k) {
+        if (!c.legend[k]) return;
+        const tw = String(c.legend[k]).length * 11 + 34; lx -= tw + 20;
+        rect(s, lx, y + 34, 16, 16, scol[k] || P.cacc);
+        T(s, c.legend[k], 20, { x: lx + 24, y: y + 28, w: tw, h: 28, color: P.cmuted, font: P.bf, valign: 'middle' });
+      });
+    }
+  }
   function image(s, P, img, x, y, maxW, maxH, center) {
+    if (img.asChart && img.chart && SF.chartItems(img.chart).length) {
+      const ar = img.chart.type === 'kpi' ? Math.min(maxW / maxH, 2.6) : img.w / img.h, cb = fitBox(ar * 1000, 1000, maxW, maxH);
+      const cw = Math.max(cb.w, Math.min(maxW, 900));
+      chartShapes(s, P, img.chart, center ? x + (maxW - cw) / 2 : x, y, cw, cb.h);
+      return { w: cw, h: cb.h };
+    }
     const b = fitBox(img.w, img.h, maxW, maxH);
     const ix = center ? x + (maxW - b.w) / 2 : x;
     s.addShape(P.rad > 0 ? 'roundRect' : 'rect', Object.assign({ x: X(ix - 8), y: X(y - 8), w: X(b.w + 16), h: X(b.h + 16), fill: { color: 'FFFFFF', transparency: 100 }, line: { color: P.line, width: 1, transparency: P.lineT } }, P.rad > 0 ? { rectRadius: X(18) } : {}));
@@ -193,7 +278,7 @@ window.SF = window.SF || {};
     }
     let cy = y;
     pts.forEach(function (p, k) {
-      ctx.an = 'a~' + Math.round((t0 == null ? 350 : t0) + k * ctx.ptst);
+      ctx.an = 'p~' + Math.round((t0 == null ? 350 : t0) + k * ctx.ptst);
       const h = ptHeight(p, z, w), col = markColor(P, p.mark);
       card(s, P, x, cy, w, h, { acc: col });
       const glyph = p.mark === 'warn' ? '!' : p.mark === 'ok' ? '✓' : p.mark === 'info' ? 'i' : '→';
@@ -384,33 +469,45 @@ window.SF = window.SF || {};
   /* Projektübersicht: Kunde | Projekt */
   function initials(t) { const w = String(t || '').trim().split(/[\s\-_.]+/).filter(Boolean); return (w.length > 1 ? w[0][0] + w[1][0] : (w[0] || '?').slice(0, 2)).toUpperCase(); }
   R.projects = function (s, sl, sf, P, ctx) {
-    const d = sl.sec.data;
-    const gs = d.groups.map(function (g) { return { g: g, rows: g.rows.filter(function (x) { return (x.kunde || x.projekt).trim(); }) }; }).filter(function (x) { return x.rows.length; });
-    const ex = SF.plain(d.extra.text).trim();
+    const L = SF.projGroups(sl), d = L.d, gs = L.gs, ex = L.ex, rh = L.rh;
     head(s, sl, P, ctx);
-    const maxRows = Math.max.apply(null, gs.map(function (x) { return x.rows.length; }).concat([1]));
-    const avail = ex ? 470 : 700, rh = Math.max(48, Math.min(84, Math.floor((avail - 80) / maxRows)));
     const cols = Math.max(1, gs.length), gap = 34, cw = (1700 - gap * (cols - 1)) / cols;
     let bottom = 205;
     gs.forEach(function (x, gi) {
-      const cx = 110 + gi * (cw + gap), cy = 205, ch = 130 + x.rows.length * rh;
+      const cx = 110 + gi * (cw + gap), cy = 205, ch = 150 + x.rows.length * rh;
+      const notes = x.rows.some(function (r) { return (r.note || '').trim(); });
+      const fr = notes ? [1.45, 0.75, 1.1] : [1.3, 1], sum = fr.reduce(function (a, b) { return a + b; }, 0);
+      const ix = cx + 28, iw = cw - 56, cg = 24, tw = iw - 28 - cg * (fr.length - 1);
+      const colX = [], colW = fr.map(function (f) { return tw * f / sum; });
+      colW.reduce(function (acc, w, i) { colX[i] = acc; return acc + w + cg; }, ix + 14);
       ctx.an = 'a~' + (250 + gi * 400);
       bottom = Math.max(bottom, cy + ch);
       card(s, P, cx, cy, cw, ch, { strip: 'top' });
-      icon(s, ctx, x.g.icon || (gi ? 'next' : 'list'), P.cacc, cx + 30, cy + 28, 44);
+      const gi2 = d.groups.indexOf(x.g);
+      icon(s, ctx, x.g.icon || (gi2 ? 'next' : 'list'), P.cacc, cx + 30, cy + 28, 44);
       H(s, P, x.g.title, 36, { x: cx + 88, y: cy + 24, w: cw - 190, h: 52, color: P.cfg, valign: 'middle', extra: { charSpacing: 1.5 }, keepCase: false });
       T(s, String(x.rows.length), 28, { x: cx + cw - 100, y: cy + 30, w: 70, h: 44, color: P.cacc, font: MONO, align: 'right', valign: 'middle' });
-      T(s, 'KUNDE', 18, { x: cx + 30, y: cy + 92, w: 300, h: 26, color: P.cmuted, font: MONO, extra: { charSpacing: 3 } });
-      T(s, 'PROJEKT', 18, { x: cx + cw * 0.5, y: cy + 92, w: 300, h: 26, color: P.cmuted, font: MONO, extra: { charSpacing: 3 } });
+      const bs = rh * 0.72, hy = cy + 96;
+      ['KUNDE', 'PROJEKT', 'NOTIZ'].slice(0, fr.length).forEach(function (t, i) {
+        T(s, t, 18, { x: colX[i] + (i ? 0 : bs + 18), y: hy, w: colW[i], h: 26, color: P.cmuted, font: MONO, extra: { charSpacing: 3 } });
+      });
+      rect(s, ix, hy + 34, iw, 3, P.cacc);
       x.rows.forEach(function (row, j) {
-        const ry = cy + 124 + j * rh, bs = rh * 0.68;
-        lineSh(s, cx + 30, ry, cx + cw - 30, ry, P.cmuted, 0.75, { transparency: 70 });
-        s.addShape('ellipse', { x: X(cx + 30), y: X(ry + (rh - bs) / 2), w: X(bs), h: X(bs), fill: { color: P.cacc }, line: { type: 'none' } });
-        T(s, initials(row.kunde), rh * 0.24, { x: cx + 30, y: ry + (rh - bs) / 2, w: bs, h: bs, color: P.conacc, font: P.hf, bold: true, align: 'center', valign: 'middle' });
-        T(s, row.kunde, Math.min(34, rh * 0.42), { x: cx + 30 + bs + 16, y: ry, w: cw * 0.5 - bs - 56, h: rh, color: P.cfg, font: P.bf, bold: true, valign: 'middle' });
-        const runs = [{ text: row.projekt || '', options: { fontSize: PT(Math.min(36, rh * 0.44)), color: P.cfg, fontFace: P.hf, bold: P.hb, breakLine: !!row.note } }];
-        if (row.note) runs.push({ text: row.note, options: { fontSize: PT(Math.min(22, rh * 0.28)), color: P.cmuted, fontFace: P.bf } });
-        s.addText(runs, { x: X(cx + cw * 0.5), y: X(ry), w: X(cw * 0.5 - 30), h: X(rh), margin: 0, valign: 'middle' });
+        const ry = hy + 37 + j * rh, cyr = ry + (rh - bs) / 2;
+        if (j % 2 === 1) rect(s, ix, ry, iw, rh, P.cfg, 95);
+        if (j < x.rows.length - 1) lineSh(s, ix, ry + rh, ix + iw, ry + rh, P.cfg, 1, { transparency: 78 });
+        const lg = ctx.logos[row.logo];
+        if (lg) {
+          s.addShape('roundRect', { x: X(colX[0]), y: X(cyr), w: X(bs), h: X(bs), rectRadius: X(10), fill: { color: 'FFFFFF' }, line: { color: P.cfg, width: 0.75, transparency: 80 } });
+          const p = bs * 0.06;
+          s.addImage({ data: lg, x: X(colX[0] + p), y: X(cyr + p), w: X(bs - 2 * p), h: X(bs - 2 * p) });
+        } else {
+          s.addShape('ellipse', { x: X(colX[0]), y: X(cyr), w: X(bs), h: X(bs), fill: { color: P.cacc }, line: { type: 'none' } });
+          T(s, initials(row.kunde), rh * 0.25, { x: colX[0], y: cyr, w: bs, h: bs, color: P.conacc, font: P.hf, bold: true, align: 'center', valign: 'middle' });
+        }
+        T(s, row.kunde, rh * 0.4, { x: colX[0] + bs + 18, y: ry, w: colW[0] - bs - 18, h: rh, color: P.cfg, font: P.bf, bold: true, valign: 'middle', extra: { fit: 'shrink' } });
+        T(s, row.projekt || '', rh * 0.4, { x: colX[1], y: ry, w: colW[1], h: rh, color: P.cacc, font: MONO, bold: true, valign: 'middle', extra: { fit: 'shrink' } });
+        if (notes && row.note) T(s, row.note, rh * 0.31, { x: colX[2], y: ry, w: colW[2], h: rh, color: P.cmuted, font: P.bf, valign: 'middle', extra: { fit: 'shrink' } });
       });
     });
     ctx.an = ex ? 'a~' + (250 + gs.length * 400) : null;
@@ -431,7 +528,7 @@ window.SF = window.SF || {};
   }
   R.staff = function (s, sl, sf, P, ctx) {
     const part = sl.sec.data[sl.which], gs = part.groups.filter(function (g) { return g.label && SF.num(g.count) > 0; });
-    const tot = SF.groupTotal(gs), n = gs.length, notes = SF.plain(part.notes).trim();
+    const tot = SF.groupTotal(gs), n = gs.length, notes = SF.plain(part.notes).trim(), sn = +part.sizeN || 1, sz = +part.sizeL || 1;
     head(s, sl, P, ctx, '', part.title || (sl.which === 'eigen' ? 'Personalstatus Eigen' : 'Personalstatus Extern'), sl.which === 'eigen' ? 'users' : 'factory');
     const cols = n <= 4 ? Math.max(n, 2) : n <= 9 ? 3 : 4, rows = Math.ceil(n / cols), big = rows === 1, gap = 24;
     const cw = (1700 - gap * (cols - 1)) / cols, areaH = 1080 - 205 - 250, ch = big ? Math.min(areaH, 470) : (areaH - gap * (rows - 1)) / rows;
@@ -443,15 +540,17 @@ window.SF = window.SF || {};
       card(s, P, cx, cy, cw, ch, { strip: 'top', acc: acc, ring: g.flag ? P.cwarn : null });
       if (big) {
         icon(s, ctx, g.icon || 'users', acc, cx + 34, cy + 40, 120);
-        T(s, c + '×', 84, { x: cx + 34, y: cy + 170, w: cw - 68, h: 96, color: P.cfg, font: P.hf, bold: true });
-        T(s, g.label, 32, { x: cx + 34, y: cy + 268, w: cw - 68, h: 84, color: P.cfg, font: P.bf });
+        T(s, c + '×', 100 * sn, { x: cx + 34, y: cy + 165, w: cw - 68, h: 110 * sn, color: P.cfg, font: P.hf, bold: true, extra: { fit: 'shrink' } });
+        T(s, g.label, 38 * sz, { x: cx + 34, y: cy + 165 + 112 * sn, w: cw - 68, h: 90 * sz, color: P.cfg, font: P.bf, extra: { fit: 'shrink' } });
         people(s, P, cx + 34, cy + ch - (g.note ? 120 : 70), cw - 68, c, 40, acc, true);
         if (g.note) T(s, g.note, 24, { x: cx + 34, y: cy + ch - 70, w: cw - 68, h: 50, color: P.cmuted, font: P.bf });
       } else {
         const is = Math.min(92, ch * 0.5);
         icon(s, ctx, g.icon || 'users', acc, cx + 24, cy + 26, is);
-        T(s, c + '×', rows >= 3 ? 52 : 62, { x: cx + 44 + is, y: cy + 22, w: cw - is - 70, h: rows >= 3 ? 60 : 72, color: P.cfg, font: P.hf, bold: true });
-        T(s, g.label, rows >= 3 ? 24 : 28, { x: cx + 44 + is, y: cy + (rows >= 3 ? 80 : 94), w: cw - is - 70, h: 62, color: P.cfg, font: P.bf });
+        const nf = (rows >= 3 ? 64 : 72) * sn, lf = (rows >= 3 ? 29 : 32) * sz;
+        T(s, c + '×', nf, { x: cx + 44 + is, y: cy + 18, w: cw - is - 70, h: nf * 1.15, color: P.cfg, font: P.hf, bold: true, extra: { fit: 'shrink' } });
+        const ly = 22 + nf * 1.15, lh = Math.max(lf * 1.3, Math.min(lf * 2.4, ch - (g.note ? 64 : 40) - ly - 6));
+        T(s, g.label, lf, { x: cx + 44 + is, y: cy + ly, w: cw - is - 70, h: lh, color: P.cfg, font: P.bf, extra: { fit: 'shrink' } });
         const py = cy + ch - (g.note ? 64 : 40);
         people(s, P, cx + 24, py, cw - 48, c, 24, acc, false);
         if (g.note) T(s, g.note, 20, { x: cx + 24, y: cy + ch - 36, w: cw - 48, h: 28, color: P.cmuted, font: P.bf });
@@ -594,7 +693,11 @@ window.SF = window.SF || {};
     const items = effects.map(function (e, i) {
       const node = i === 0 ? 'afterEffect' : 'withEffect';
       let inner, preset;
-      if (e.type === 'rise') { preset = 'presetID="42" presetClass="entr" presetSubtype="0"'; inner = vis(e.id, 0, 'visible') + fade(e.id, 700) + anim(e.id, 'ppt_x', '#ppt_x', '#ppt_x', 700, true) + anim(e.id, 'ppt_y', '#ppt_y+.04', '#ppt_y', 700, true); }
+      if (e.type === 'pt-slide') { preset = 'presetID="47" presetClass="entr" presetSubtype="0"'; inner = vis(e.id, 0, 'visible') + fade(e.id, 700) + anim(e.id, 'ppt_x', '#ppt_x-.03', '#ppt_x', 800, true) + anim(e.id, 'ppt_y', '#ppt_y', '#ppt_y', 800, true); }
+      else if (e.type === 'pt-pop') { preset = 'presetID="53" presetClass="entr" presetSubtype="16"'; inner = vis(e.id, 0, 'visible') + anim(e.id, 'ppt_w', '#ppt_w*0.5', '#ppt_w', 450, true) + anim(e.id, 'ppt_h', '#ppt_h*0.5', '#ppt_h', 450, true) + fade(e.id, 350); }
+      else if (e.type === 'pt-fade' || e.type === 'pt-blur') { preset = 'presetID="10" presetClass="entr" presetSubtype="0"'; inner = vis(e.id, 0, 'visible') + fade(e.id, e.type === 'pt-blur' ? 900 : 1000); }
+      else if (e.type === 'pt-wipe') { preset = 'presetID="22" presetClass="entr" presetSubtype="8"'; inner = vis(e.id, 0, 'visible') + '<p:animEffect transition="in" filter="wipe(left)"><p:cBhvr><p:cTn id="' + (id++) + '" dur="800"/>' + tgt(e.id) + '</p:cBhvr></p:animEffect>'; }
+      else if (e.type === 'rise' || e.type === 'pt-up') { preset = 'presetID="42" presetClass="entr" presetSubtype="0"'; inner = vis(e.id, 0, 'visible') + fade(e.id, 700) + anim(e.id, 'ppt_x', '#ppt_x', '#ppt_x', 700, true) + anim(e.id, 'ppt_y', '#ppt_y+.04', '#ppt_y', 700, true); }
       else if (e.type === 'flyin') { preset = 'presetID="2" presetClass="entr" presetSubtype="4"'; inner = vis(e.id, 0, 'visible') + anim(e.id, 'ppt_x', '#ppt_x', '#ppt_x', 800) + anim(e.id, 'ppt_y', '1+#ppt_h/2', '#ppt_y', 800); }
       else { preset = 'presetID="2" presetClass="exit" presetSubtype="4"'; inner = anim(e.id, 'ppt_x', '#ppt_x', '#ppt_x', 800) + anim(e.id, 'ppt_y', '#ppt_y', '1+#ppt_h/2', 800) + vis(e.id, 799, 'hidden'); }
       const cid = id++;
@@ -614,6 +717,7 @@ window.SF = window.SF || {};
       const nm = m[2];
       if (nm === 'Weihnachtsmann') { eff.push({ id: m[1], delay: 1000, type: 'flyin' }); eff.push({ id: m[1], delay: 5300, type: 'flyout' }); }
       else if (nm.indexOf('a~') === 0) eff.push({ id: m[1], delay: +nm.split('~')[1] || 0, type: 'rise' });
+      else if (nm.indexOf('p~') === 0) eff.push({ id: m[1], delay: +nm.split('~')[1] || 0, type: 'pt-' + PT_ANIM });
     }
     return eff;
   }
@@ -659,11 +763,20 @@ window.SF = window.SF || {};
     const fs = sf.fs || {}, stg = st.ptStagger != null ? +st.ptStagger : 0.9;
     const ctx = { sf: sf, st: st, bg: background(sf, P), iconCache: {}, seq: 0, an: null, ptst: Math.round(stg * 1000),
       fs: { head: +fs.head || 1, ptHead: +fs.ptHead || 1, text: +fs.text || 1, title: +fs.title || 1 } };
+    CTX = ctx; ctx.curKw = SF.isoWeek(sf.date); PT_ANIM = SF.PT_ANIMS[st.ptAnim] ? st.ptAnim : 'slide';
     ctx.ic = function (n, c) { return ctx.iconCache[n + c] || ctx.iconCache[(SF.ICONS[n] ? 'info' : 'info') + c]; };
     const colors = [P.acc, P.cacc, P.cwarn, P.cok, P.onacc].filter(function (c, i, a) { return a.indexOf(c) === i; });
     const jobs = [];
     Object.keys(SF.ICONS).forEach(function (n) { colors.forEach(function (c) { jobs.push(SF.iconPng(n, hex(c), 256).then(function (d) { ctx.iconCache[n + c] = d; })); }); });
     jobs.push(tintLogo('#6CC6FF').then(function (d) { ctx.logo = d; }));
+    ctx.logos = {};
+    sf.sections.forEach(function (sec) {
+      if (sec.kind !== 'projekte' || !sec.enabled) return;
+      sec.data.groups.forEach(function (g) { g.rows.forEach(function (r) {
+        const u = SF.projLogo(r);
+        if (u && !(u in ctx.logos)) { ctx.logos[u] = null; jobs.push(SF.logoToData(u).then(function (dd) { ctx.logos[u] = dd; }, function () {})); }
+      }); });
+    });
     if (sf.xmas) jobs.push(santaPng().then(function (d) { ctx.santa = d; }));
     return Promise.all(jobs).then(function () {
       const pptx = new PptxGenJS();

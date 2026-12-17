@@ -123,6 +123,8 @@
           return h('button', { class: sf.theme === k ? 'on' : '', text: SF.THEMES[k], onclick: function () { sf.theme = k; changed(true); } });
         }))),
       h('div', { class: 'xrow' }, toggle(sf, 'xmas', '❄ Weihnachtsmodus')),
+      h('label', { class: 'field' }, h('span', { class: 'fl', text: 'Animation der Punkte (gilt überall)' }),
+        h('select', { onchange: function (e) { app.settings.ptAnim = e.target.value; changed(true); setTimeout(replayPreview, 80); } }, Object.keys(SF.PT_ANIMS).map(function (k) { return h('option', { value: k, selected: (app.settings.ptAnim || 'slide') === k, text: SF.PT_ANIMS[k] }); }))),
       fontSizes(sf)
     ));
 
@@ -220,13 +222,27 @@
         if (img.orig) { img.src = img.orig; delete img.orig; onChange(); return; }
         const o = img.src; SF.dashboardLook(o).then(function (src) { img.orig = o; img.src = src; onChange(); toast('Dashboard-Look angewendet'); });
       } }),
-      extra || null,
+      extra || chartBtn(img, onChange),
       img.stale ? h('button', { class: 'small ghost', text: '✓ Passt so', title: 'Bild bleibt wie in der Vorwoche', onclick: function () { img.stale = false; onChange(); } }) : null,
       h('button', { class: 'small ghost', text: 'Entfernen', onclick: function () { if (confirm('Bild entfernen?')) onDelete(); } })));
     if (img.stale) box.appendChild(h('span', { class: 'stalebadge', text: 'Vorwoche – ersetzen?' }));
     box.appendChild(cap);
     if (img.shapes.length) box.appendChild(h('span', { class: 'badge', text: img.shapes.length + ' Markierung' + (img.shapes.length > 1 ? 'en' : '') }));
     return box;
+  }
+  function chartBtn(img, onChange) {
+    const sf = cur();
+    const b = h('button', { class: 'small ghost' + (img.asChart ? ' on' : ''), text: img.asChart ? '▦ Diagramm bearbeiten' : '▦ Diagramm erkennen', title: 'Balken, Zahlen und KWs aus dem Bild lesen und im Stil der Präsentation zeichnen',
+      onclick: function () { chartDialog(img, sf, { onApply: onChange }); } });
+    // Neues Bild: kurz prüfen, ob es nach Diagramm aussieht -> Knopf hervorheben
+    if (img.chartHint == null && !img.asChart) {
+      img.chartHint = 0;
+      SF.scanChart(img.src).then(function (r) {
+        img.chartHint = r.bars.length;
+        if (r.bars.length >= 3 && b.isConnected) { b.classList.add('hint'); b.textContent = '▦ Diagramm erkannt – im Folien-Stil zeigen?'; toast('Im Bild steckt ein Diagramm – „▦ Diagramm erkannt“ anklicken, um es im Folien-Stil zu zeigen.'); }
+      }).catch(function () {});
+    } else if (img.chartHint >= 3 && !img.asChart) { b.classList.add('hint'); b.textContent = '▦ Diagramm erkannt – im Folien-Stil zeigen?'; }
+    return b;
   }
   function dropzone(label, onFiles, active) {
     const fileIn = h('input', { type: 'file', accept: 'image/*', multiple: true, style: 'display:none', onchange: function (e) { onFiles(e.target.files); e.target.value = ''; } });
@@ -555,7 +571,7 @@
     const quick = h('input', { type: 'text', placeholder: 'z. B. 12 18 22 25 31 27 19' });
     const firstKw = h('input', { type: 'number', min: 1, max: 53, value: Math.max(1, curKw - 2), class: 'num' });
     const shot = imgSlot(d, 'src', 'Dashboard-Screenshot', function (redraw) {
-      return h('button', { class: 'small primary', text: '▦ Balken erkennen', onclick: function () { scanDialog(d, sf, function () { changed(true); drawWeeks(); }); } });
+      return h('button', { class: 'small primary', text: '▦ Diagramm erkennen', onclick: function () { chartDialog(d.src, sf, { mode: 'weeks', onApply: function (w) { d.weeks = w; changed(true); drawWeeks(); } }); } });
     });
     card.appendChild(h('div', { class: 'typewith' },
       h('div', { class: 'tw-form' },
@@ -569,58 +585,130 @@
             d.weeks = vals.map(function (v, j) { return { kw: 'KW' + String((k0 - 1 + j) % 52 + 1).padStart(2, '0'), value: v }; });
             quick.value = ''; changed(true); drawWeeks();
           } }))),
-      h('div', { class: 'tw-ref' }, shot, h('div', { class: 'fh', text: 'Screenshot reinziehen → „Balken erkennen“ → einen Wert eintippen, den Rest rechnet die App aus.' }), shotSwitch(d, s.data, SF.chartShot))));
+      h('div', { class: 'tw-ref' }, shot, h('div', { class: 'fh', text: 'Screenshot reinziehen → „Diagramm erkennen“: Zahlen und KWs werden gelesen, du prüfst und korrigierst.' }), shotSwitch(d, s.data, SF.chartShot))));
     card.appendChild(h('div', { class: 'fl', style: 'margin-top:16px', text: 'Notizen unter dem Diagramm' }));
     card.appendChild(notesEditor(d.notes, 'z. B. Spitze in KW 53 durch Projekt-Endtermine'));
     return card;
   }
 
-  /* Halbautomatische Balken-Erkennung */
-  function scanDialog(d, sf, onDone) {
-    if (!d.src) return;
-    const img = d.src, curKw = SF.isoWeek(sf.date);
-    const wrap = h('div', { class: 'scanwrap' }, h('img', { src: img.src, alt: '' }));
-    const ov = h('div', { class: 'scanov' }); wrap.appendChild(ov);
-    const info = h('div', { class: 'note', text: 'Suche Balken …' });
-    const refVal = h('input', { type: 'number', min: 0, step: 'any', class: 'num', placeholder: 'Wert' });
-    const refSel = h('select');
-    const kw0 = h('input', { type: 'number', min: 1, max: 53, class: 'num', value: Math.max(1, curKw - 2) });
-    const out = h('div', { class: 'scanout' });
-    let bars = [], off = {};
-    function active() { return bars.filter(function (b, i) { return !off[i]; }); }
-    function vals() { const a = active(); const ri = a.indexOf(bars[+refSel.value]); return SF.scanValues(a, ri < 0 ? 0 : ri, +refVal.value); }
-    function draw() {
+  /* Diagramm-Erkennung: Balken finden + Zahlen/KWs lesen, alles von Hand korrigierbar */
+  function chartDialog(img, sf, opts) {
+    opts = opts || {};
+    const weeksMode = opts.mode === 'weeks', curKw = SF.isoWeek(sf.date);
+    const prev = !weeksMode && img.chart ? JSON.parse(JSON.stringify(img.chart)) : null;
+    const st = prev || { type: 'col', title: '', unit: '', hl: true, items: [], colors: [], legend: [] };
+    let bars = [];          // erkannte Rahmen (fürs Overlay), Index = items[i].b
+    const pic = h('img', { src: img.src, alt: '' });
+    const ov = h('div', { class: 'scanov' });
+    const wrap = h('div', { class: 'scanwrap' }, pic, ov);
+    const info = h('div', { class: 'note', text: 'Lese das Diagramm … (beim ersten Mal wird die Texterkennung geladen, das dauert ein paar Sekunden)' });
+    const table = h('div', { class: 'ctab' });
+    const legBox = h('div', { class: 'cleg' });
+    const fmt = function (v) { return v === '' || v == null ? '?' : String(v).replace('.', ','); };
+    function drawOv() {
       ov.innerHTML = '';
-      const v = vals(); let k = 0;
-      bars.forEach(function (b, i) {
-        const on = !off[i], isRef = +refSel.value === i;
-        const el = h('div', { class: 'sbar' + (on ? '' : ' off') + (isRef ? ' ref' : ''), title: on ? 'Klicken: Balken ignorieren' : 'Klicken: wieder mitnehmen', style: 'left:' + b.x0 * 100 + '%;width:' + (b.x1 - b.x0) * 100 + '%;top:' + b.top * 100 + '%;height:' + (b.bot - b.top) * 100 + '%',
-          onclick: function () { off[i] = !off[i]; draw(); } }, h('span', { text: on ? String(v[k] === '' ? '?' : v[k]) : '–' }));
-        if (on) k++;
-        ov.appendChild(el);
+      st.items.forEach(function (it, j) {
+        const b = bars[it.b]; if (!b) return;
+        ov.appendChild(h('div', { class: 'sbar' + (it.on === false ? ' off' : '') + (it.check ? ' chk' : ''), title: it.on === false ? 'Klicken: wieder mitnehmen' : 'Klicken: ignorieren',
+          style: 'left:' + b.x0 * 100 + '%;width:' + (b.x1 - b.x0) * 100 + '%;top:' + b.top * 100 + '%;height:' + (b.bot - b.top) * 100 + '%',
+          onclick: function () { it.on = it.on === false; drawAll(); } }, h('span', { text: it.on === false ? '–' : fmt(it.value) })));
       });
-      out.innerHTML = '';
-      const a = active(); const k0 = +kw0.value || 1;
-      a.forEach(function (b, j) { const kw = (k0 - 1 + j) % 52 + 1; out.appendChild(h('span', { class: 'chip static' + (kw === curKw ? ' cur' : ''), text: 'KW' + String(kw).padStart(2, '0') + ': ' + (v[j] === '' ? '?' : v[j]) })); });
     }
-    SF.scanChart(img.src).then(function (res) {
+    function drawTable() {
+      table.innerHTML = '';
+      table.appendChild(h('div', { class: 'crow hdr' }, h('span'), h('span', { text: 'Beschriftung' }), h('span', { text: 'Wert' }), h('span', { text: 'Quelle' }), h('span')));
+      st.items.forEach(function (it, j) {
+        const lab = h('input', { type: 'text', value: it.label || '', placeholder: 'z. B. KW51' });
+        lab.addEventListener('input', function () { it.label = lab.value; });
+        const val = h('input', { type: 'text', inputmode: 'decimal', class: 'num', value: it.value === '' || it.value == null ? '' : String(it.value).replace('.', ','), placeholder: '?' });
+        val.addEventListener('input', function () { const v = SF.parseNum(val.value); it.value = v == null ? '' : v; it.src = 'von Hand'; it.check = false; drawOv(); });
+        const series = st.colors.length > 1 ? h('button', { type: 'button', class: 'sdot', style: 'background:' + (st.colors[it.s || 0] || '#888'), title: 'Reihe wechseln', onclick: function () { it.s = ((it.s || 0) + 1) % st.colors.length; drawTable(); } }) : null;
+        table.appendChild(h('div', { class: 'crow' + (it.on === false ? ' off' : '') },
+          h('input', { type: 'checkbox', checked: it.on !== false, title: 'mitnehmen', onchange: function (e) { it.on = e.target.checked; drawAll(); } }),
+          h('span', { class: 'cl' }, series, lab), val,
+          h('span', { class: 'csrc' + (it.check ? ' warn' : ''), text: it.check ? '⚠ prüfen' + (it.read != null ? ' (gelesen ' + fmt(it.read) + ')' : '') : (it.src || '') }),
+          h('div', { class: 'ptbtns' },
+            h('button', { class: 'ib up', text: '▲', onclick: function () { if (move(st.items, j, -1)) drawAll(); } }),
+            h('button', { class: 'ib down', text: '▼', onclick: function () { if (move(st.items, j, 1)) drawAll(); } }),
+            h('button', { class: 'ib x', text: '×', onclick: function () { st.items.splice(j, 1); drawAll(); } }))));
+      });
+      table.appendChild(h('button', { class: 'small ghost', text: '+ Wert von Hand', onclick: function () { st.items.push({ label: '', value: '', on: true, src: 'von Hand' }); drawAll(); } }));
+      legBox.innerHTML = '';
+      if (st.colors.length > 1) {
+        legBox.appendChild(h('span', { class: 'fl', text: 'Datenreihen (Farben aus dem Bild):' }));
+        st.colors.forEach(function (c, k) {
+          const inp = h('input', { type: 'text', value: st.legend[k] || '', placeholder: k ? 'z. B. Forecast' : 'z. B. Ist' });
+          inp.addEventListener('input', function () { st.legend[k] = inp.value; });
+          legBox.appendChild(h('span', { class: 'legi' }, h('i', { style: 'background:' + c }), inp));
+        });
+      }
+    }
+    function drawAll() { drawOv(); drawTable(); }
+    // Werkzeuge: KWs durchnummerieren, Maßstab setzen
+    const kw0 = h('input', { type: 'number', min: 1, max: 53, class: 'num', value: Math.max(1, curKw - 2) });
+    const refSel = h('select'), refVal = h('input', { type: 'text', inputmode: 'decimal', class: 'num', placeholder: 'Wert' });
+    function fillRef() { refSel.innerHTML = ''; st.items.forEach(function (it, j) { if (bars[it.b]) refSel.appendChild(h('option', { value: j, text: (it.label || 'Balken ' + (j + 1)) })); }); }
+    const tools = h('div', { class: 'ctools' },
+      h('div', { class: 'btnrow' }, h('span', { class: 'fl', text: 'Beschriftung: erste ist KW' }), kw0, h('button', { class: 'small', text: '↻ KWs durchnummerieren', onclick: function () {
+        let k = +kw0.value || 1; st.items.forEach(function (it) { if (it.on === false) return; it.label = 'KW' + String(k).padStart(2, '0'); k = k % 52 + 1; }); drawAll();
+      } })),
+      h('div', { class: 'btnrow' }, h('span', { class: 'fl', text: 'Maßstab:' }), refSel, h('span', { text: '=' }), refVal, h('button', { class: 'small', text: '↻ übrige Werte umrechnen', title: 'Nur Werte, die nicht gelesen oder von Hand eingetragen sind', onclick: function () {
+        const r = st.items[+refSel.value], v = SF.parseNum(refVal.value); if (!r || !(v > 0) || !bars[r.b]) return alert('Bitte einen Balken wählen und seinen Wert eintragen.');
+        const k = v / bars[r.b].h; r.value = v; r.src = 'von Hand';
+        st.items.forEach(function (it) { if (it === r || !bars[it.b] || it.src === 'gelesen' || it.src === 'von Hand') return; it.value = SF.parseNum(String(Math.round(bars[it.b].h * k * 100) / 100)); it.src = 'berechnet'; it.check = false; });
+        drawAll();
+      } })));
+    // Darstellung (nur für Folienbilder)
+    const typeSel = h('select', {}, [['col', 'Säulen'], ['bar', 'Balken (liegend)'], ['line', 'Linie'], ['kpi', 'Kennzahlen-Kacheln']].map(function (o) { return h('option', { value: o[0], text: o[1], selected: st.type === o[0] }); }));
+    typeSel.addEventListener('change', function () { st.type = typeSel.value; });
+    const title = h('input', { type: 'text', value: st.title || '', placeholder: 'Titel über dem Diagramm (optional)' });
+    title.addEventListener('input', function () { st.title = title.value; });
+    const unit = h('input', { type: 'text', class: 'num', value: st.unit || '', placeholder: 'Einheit', style: 'width:90px' });
+    unit.addEventListener('input', function () { st.unit = unit.value.trim(); });
+    const hl = h('label', { class: 'switch' }, h('input', { type: 'checkbox', checked: st.hl !== false, onchange: function (e) { st.hl = e.target.checked; } }), h('i'), h('span', { text: 'aktuelle KW ' + curKw + ' hervorheben' }));
+    const look = weeksMode ? null : h('div', { class: 'clook' }, h('div', { class: 'btnrow' }, h('span', { class: 'fl', text: 'Darstellung' }), typeSel, title, unit), hl);
+
+    SF.readChart(img.src).then(function (res) {
       bars = res.bars;
-      if (!bars.length) { info.textContent = 'Keine Balken gefunden. Bitte die Werte unten im Formular abtippen (Schnell-Eingabe).'; return; }
-      let hi = 0; bars.forEach(function (b, i) { if (b.h > bars[hi].h) hi = i; });
-      refSel.innerHTML = ''; bars.forEach(function (b, i) { refSel.appendChild(h('option', { value: i, selected: i === hi, text: 'Balken ' + (i + 1) + (i === hi ? ' (höchster)' : '') })); });
-      info.textContent = bars.length + ' Balken erkannt. Trag den Wert eines Balkens ein (am besten den höchsten) – die anderen werden danach umgerechnet. Falsch erkannte Balken anklicken zum Ignorieren.';
-      draw(); refVal.focus();
-    }).catch(function (e) { info.textContent = 'Erkennung fehlgeschlagen: ' + e.message; });
-    refVal.addEventListener('input', draw); refSel.addEventListener('change', draw); kw0.addEventListener('input', draw);
-    const body = h('div', { class: 'stack' }, info, wrap,
-      h('div', { class: 'btnrow' }, h('span', { class: 'fl', text: 'Bekannter Wert:' }), refSel, h('span', { text: '=' }), refVal, h('span', { class: 'fl', text: 'Erster Balken ist KW' }), kw0), out);
-    const bg = modal('▦ Balken aus Screenshot übernehmen', body, [{ text: 'Abbrechen' }, { text: 'Werte übernehmen', cls: 'primary', fn: function () {
-      if (!bars.length) return;
-      if (!(+refVal.value > 0)) { alert('Bitte den Wert eines Balkens eintragen.'); return false; }
-      const v = vals(), k0 = +kw0.value || 1;
-      d.weeks = v.map(function (x, j) { return { kw: 'KW' + String((k0 - 1 + j) % 52 + 1).padStart(2, '0'), value: x }; });
-      onDone(); toast(v.length + ' Wochenwerte übernommen');
-    } }]);
+      const fresh = res.bars.map(function (b, i) { return { b: i, label: b.label, value: b.value, src: b.vsrc, check: b.check, read: b.read, on: true, color: b.color }; });
+      if (!prev) {
+        st.items = fresh; st.type = res.horiz ? 'bar' : 'col'; typeSel.value = st.type;
+        if (res.title && !st.title) { st.title = res.title; title.value = res.title; }
+        if (res.unit && !st.unit) { st.unit = res.unit; unit.value = res.unit; }
+      } else {
+        st.items.forEach(function (it) { if (it.b != null && !bars[it.b]) delete it.b; });
+      }
+      // Datenreihen aus den Balkenfarben
+      if (!prev || !st.colors.length) {
+        const cols = [], dist = function (a, b) { const p = function (c) { return [parseInt(c.slice(1, 3), 16), parseInt(c.slice(3, 5), 16), parseInt(c.slice(5, 7), 16)]; }; const x = p(a), y = p(b); return Math.abs(x[0] - y[0]) + Math.abs(x[1] - y[1]) + Math.abs(x[2] - y[2]); };
+        st.items.forEach(function (it) { if (!it.color) return; let k = cols.findIndex(function (c) { return dist(c, it.color) < 90; }); if (k < 0) { cols.push(it.color); k = cols.length - 1; } it.s = k; });
+        st.colors = cols.length > 1 ? cols.slice(0, 4) : []; st.legend = st.legend || [];
+        if (st.colors.length < 2) st.items.forEach(function (it) { delete it.s; });
+      }
+      const nr = st.items.filter(function (it) { return it.src === 'gelesen'; }).length, nb = bars.length;
+      info.textContent = !nb ? 'Keine Balken gefunden – Werte unten von Hand eintragen („+ Wert von Hand“).' :
+        nb + ' ' + (res.horiz ? 'liegende ' : '') + 'Balken erkannt, ' + nr + ' Zahl' + (nr === 1 ? '' : 'en') + ' direkt gelesen' + (res.scale ? '' : ' – kein Maßstab gefunden: unten einen Wert als Maßstab eintragen') +
+        (res.ocr ? '' : ' (Texterkennung nicht verfügbar)') + '. Bitte kurz prüfen: Rahmen anklicken = ignorieren, Werte und Beschriftungen sind änderbar.';
+      fillRef(); drawAll();
+    }).catch(function (e) { info.textContent = 'Erkennung fehlgeschlagen: ' + e.message + ' – Werte von Hand eintragen.'; drawAll(); });
+
+    const body = h('div', { class: 'stack' }, info, h('div', { class: 'scanbox' }, wrap), look, h('div', { class: 'cgrid' }, table, h('div', {}, legBox, tools)));
+    const btns = [{ text: 'Abbrechen' }];
+    if (!weeksMode && img.chart) btns.push({ text: img.asChart ? 'Wieder Original-Bild zeigen' : 'Original-Bild behalten', fn: function () { img.asChart = false; opts.onApply && opts.onApply(); } });
+    btns.push({ text: weeksMode ? 'Werte übernehmen' : 'Als Diagramm im Folien-Stil zeigen', cls: 'primary', fn: function () {
+      const use = st.items.filter(function (it) { return it.on !== false && (String(it.label || '').trim() || it.value !== ''); });
+      if (!use.length) { alert('Keine Werte zum Übernehmen.'); return false; }
+      if (weeksMode) {
+        opts.onApply(use.map(function (it) { return { kw: it.label, value: it.value }; }));
+        toast(use.length + ' Werte übernommen');
+      } else {
+        img.chart = { type: st.type, title: st.title, unit: st.unit, hl: st.hl, colors: st.colors, legend: st.legend,
+          items: st.items.map(function (it) { return { b: it.b, label: it.label, value: it.value, on: it.on !== false, src: it.src, s: it.s || 0 }; }) };
+        img.asChart = true; opts.onApply && opts.onApply();
+        toast('Diagramm im Folien-Stil übernommen');
+      }
+    } });
+    const bg = modal(weeksMode ? '▦ Werte aus Diagramm übernehmen' : '▦ Diagramm erkennen & im Folien-Stil zeigen', body, btns);
     bg.querySelector('.modal').classList.add('wide');
   }
 
@@ -634,9 +722,9 @@
         const rows = h('div', { class: 'projrows' });
         function drawRows() {
           rows.innerHTML = '';
-          rows.appendChild(h('div', { class: 'projrow hdr' }, h('span', { text: 'Kunde' }), h('span', { text: 'Projekt' }), h('span', { text: 'Notiz (optional)' }), h('span')));
+          rows.appendChild(h('div', { class: 'projrow hdr' }, h('span', { text: 'Logo' }), h('span', { text: 'Kunde' }), h('span', { text: 'Projekt' }), h('span', { text: 'Notiz (optional)' }), h('span')));
           g.rows.forEach(function (x, j) {
-            rows.appendChild(h('div', { class: 'projrow' }, input(x, 'kunde', { placeholder: 'Kunde' }), input(x, 'projekt', { placeholder: 'Projektnummer' }), input(x, 'note', { placeholder: 'z. B. Auslieferung KW 04' }), rowBtns(g.rows, j, drawRows, false)));
+            rows.appendChild(h('div', { class: 'projrow' }, logoBtn(x, d, drawRows), input(x, 'kunde', { placeholder: 'Kunde' }), input(x, 'projekt', { placeholder: 'Projektnummer' }), input(x, 'note', { placeholder: 'z. B. Auslieferung KW 04' }), rowBtns(g.rows, j, drawRows, false)));
           });
           rows.appendChild(h('button', { class: 'small ghost', text: '+ Projekt', onclick: function () { g.rows.push(SF.newProject()); changed(true); drawRows(); rows.querySelectorAll('.projrow:not(.hdr) input')[g.rows.length * 3 - 3].focus(); } }));
         }
@@ -650,10 +738,73 @@
     draw();
     card.appendChild(cardHead('folder', 'Projektübersicht', 'Kunden & Projekte bleiben von Woche zu Woche erhalten'));
     card.appendChild(gbox);
+    card.appendChild(h('div', { class: 'shotsw' }, toggle(d, 'split', 'Jede Rubrik (z. B. laufende / kommende Projekte) auf neuer Seite darstellen'),
+      h('span', { class: 'fh', text: 'Aus: alles auf einer Folie nebeneinander. An: eine Folie pro Rubrik, der freie Text kommt auf die letzte.' })));
     card.appendChild(h('div', { class: 'pgroup extra' },
       h('div', { class: 'pg-h' }, iconPickFor(d.extra, 'icon'), input(d.extra, 'title', { class: 'pg-title', placeholder: 'z. B. Allgemein Bereich Zerspanung' })),
       rich(d.extra, 'text', { class: 'long', placeholder: 'Freier Text – auch länger. Enter = neue Zeile.' })));
     return card;
+  }
+
+  /* Kundenlogo: Knopf in der Projektzeile + Dialog */
+  function sameCustomer(d, kunde) {
+    const k = String(kunde || '').trim().toLowerCase(), out = [];
+    if (!k) return out;
+    d.groups.forEach(function (g) { g.rows.forEach(function (r) { if (String(r.kunde || '').trim().toLowerCase() === k) out.push(r); }); });
+    return out;
+  }
+  function logoBtn(row, d, redraw) {
+    const lg = SF.projLogo(row);
+    return h('button', { type: 'button', class: 'logobtn' + (lg ? ' has' : ''), title: lg ? 'Logo ändern' : 'Kundenlogo aus dem Internet holen', html: lg ? '<img src="' + SF.esc(lg) + '" alt="">' : '🌐',
+      onclick: function () { logoDialog(row, d, redraw); } });
+  }
+  function logoDialog(row, d, redraw) {
+    const name = String(row.kunde || '').trim();
+    const dom = h('input', { type: 'text', value: row.logoDomain || SF.logoGuessDomain(name), placeholder: 'z. B. firma.de' });
+    const grid = h('div', { class: 'logogrid' }), msg = h('div', { class: 'fh' });
+    const fi = h('input', { type: 'file', accept: 'image/*', style: 'display:none', onchange: function (e) { const f = e.target.files[0]; if (f) SF.logoFromBlob(f).then(take); } });
+    let bg;
+    function take(src, note) {
+      sameCustomer(d, name).concat([row]).forEach(function (r) { r.logo = src; r.logoDomain = dom.value.trim(); });
+      changed(true); redraw(); if (bg) bg.remove();
+      toast(note || 'Logo übernommen');
+    }
+    function search() {
+      const v = dom.value.trim().replace(/^https?:\/\//, '').replace(/\/.*$/, '');
+      grid.innerHTML = ''; if (!v) return;
+      msg.textContent = 'Klick auf das passende Logo. Ist keins dabei: Web-Adresse anpassen oder Bild einfügen.';
+      SF.logoSources(v).forEach(function (src) {
+        const im = h('img', { src: src.url, alt: '' });
+        const tile = h('button', { type: 'button', class: 'logotile', title: src.name }, im, h('span', { text: src.name }));
+        im.onerror = function () { tile.remove(); if (!grid.children.length) msg.textContent = 'Nichts gefunden – Web-Adresse prüfen oder Bild einfügen (Strg+V).'; };
+        im.onload = function () { if (im.naturalWidth < 8) tile.remove(); };
+        tile.onclick = function () {
+          tile.classList.add('busy');
+          SF.logoToData(src.url).then(function (data) { take(data); }, function () {
+            take(src.url, 'Logo übernommen – wird im Browser gezeigt. Für PowerPoint: Bild kopieren und hier mit Strg+V einfügen.');
+          });
+        };
+        grid.appendChild(tile);
+      });
+    }
+    function onPaste(e) {
+      if (!bg || !bg.isConnected) { document.removeEventListener('paste', onPaste); return; }
+      const f = Array.from(e.clipboardData ? e.clipboardData.items : []).filter(function (i) { return i.kind === 'file' && i.type.indexOf('image/') === 0; }).map(function (i) { return i.getAsFile(); })[0];
+      if (f) { e.preventDefault(); SF.logoFromBlob(f).then(take); }
+    }
+    document.addEventListener('paste', onPaste);
+    dom.addEventListener('keydown', function (e) { if (e.key === 'Enter') { e.preventDefault(); search(); } });
+    const body = h('div', { class: 'stack' },
+      h('div', { class: 'fh', text: 'Logo für „' + (name || 'Kunde') + '“. Es gilt für alle Zeilen mit diesem Kunden.' }),
+      h('div', { class: 'row' }, dom, h('button', { class: 'primary small', text: '🔍 Logo suchen', onclick: search })),
+      grid, msg,
+      h('div', { class: 'row' },
+        h('button', { class: 'small ghost', text: '📁 Bild-Datei wählen', onclick: function () { fi.click(); } }), fi,
+        h('a', { class: 'small ghost btnlink', href: 'https://www.google.com/search?tbm=isch&q=' + encodeURIComponent(name + ' logo'), target: '_blank', rel: 'noopener', text: '↗ Bildersuche öffnen' }),
+        row.logo ? h('button', { class: 'small ghost', text: 'Logo entfernen (Kürzel zeigen)', onclick: function () { sameCustomer(d, name).concat([row]).forEach(function (r) { r.logo = null; }); changed(true); redraw(); bg.remove(); } }) : null),
+      h('div', { class: 'fh', text: 'Tipp: Logo im Internet per Rechtsklick „Bild kopieren“ und hier mit Strg+V einfügen. Bei der Suche wird nur die Web-Adresse (z. B. firma.de) an den Logo-Dienst geschickt.' }));
+    bg = modal('🌐 Kundenlogo', body, [{ text: 'Schließen' }]);
+    search();
   }
 
   /* Personalstatus eigen / extern */
@@ -681,6 +832,15 @@
     card.appendChild(cardHead(ext ? 'factory' : 'users', ext ? 'Personalstatus Extern' : 'Personalstatus Eigen', ext ? 'Firmennamen bleiben nur in deinem Browser' : '⚑ = hervorheben · Σ = zählt zur Summe', tot));
     card.appendChild(field('Überschrift der Folie', input(d, 'title', { placeholder: ext ? 'Personalstatus Extern' : 'Personalstatus Eigen' })));
     card.appendChild(list);
+    const szRow = function (key, label) {
+      const v = +d[key] || 1, out = h('span', { class: 'rv', text: Math.round(v * 100) + ' %' });
+      const r = h('input', { type: 'range', min: 0.7, max: 1.8, step: 0.05, value: v });
+      r.addEventListener('input', function () { d[key] = +r.value; out.textContent = Math.round(d[key] * 100) + ' %'; changed(false); });
+      return h('label', { class: 'fsrow' }, h('span', { text: label }), r, out);
+    };
+    card.appendChild(h('div', { class: 'szbox' }, h('div', { class: 'fl', text: 'Schriftgröße auf dieser Folie' }),
+      szRow('sizeN', 'Anzahl (Zahl)'), szRow('sizeL', ext ? 'Firmenname' : 'Abteilungsname'),
+      h('button', { class: 'small ghost', text: 'Zurücksetzen', onclick: function () { delete d.sizeN; delete d.sizeL; changed(true); renderEditor(); } })));
     card.appendChild(field('Notizen unten auf der Folie', rich(d, 'notes', { placeholder: 'z. B. Reduzierung im Bereich vorerst nicht geplant' })));
     return card;
   }
@@ -773,6 +933,14 @@
     if (jump !== false) ui.previewIdx = previewTargetIndex(previewDeck.slides);
     previewDeck.go(Math.min(ui.previewIdx, previewDeck.els.length - 1), true);
     $('#pvInfo').textContent = 'Folie ' + (previewDeck.cur + 1) + ' von ' + previewDeck.els.length;
+  }
+  // Animation einmal in der Vorschau vorführen
+  function replayPreview() {
+    if (!previewDeck) return;
+    const st = previewDeck.stage, el = previewDeck.els[previewDeck.cur];
+    st.classList.remove('static'); el.classList.remove('is-active'); void el.offsetWidth;
+    requestAnimationFrame(function () { requestAnimationFrame(function () { el.classList.add('is-active'); }); });
+    setTimeout(function () { if (st.isConnected) st.classList.add('static'); }, 6000);
   }
   function stepPreview(d) {
     if (!previewDeck) return;
@@ -1001,6 +1169,7 @@
         field('Standard-Design für neue Shopfloors', h('select', { onchange: function (e) { st.defaultLook = e.target.value; } }, Object.keys(SF.LOOKS).map(function (k) { return h('option', { value: k, selected: (st.defaultLook || 'industrie') === k, text: SF.LOOKS[k] }); }))),
         field('Standard-Hintergrund', h('select', { onchange: function (e) { st.defaultTheme = e.target.value; } }, Object.keys(SF.THEMES).map(function (k) { return h('option', { value: k, selected: st.defaultTheme === k, text: SF.THEMES[k] }); })))),
       field('Kapitel-Intro automatisch weiterblättern nach', autoSel, 'Gilt beim Präsentieren und in der PowerPoint.'),
+      field('Punkte einblenden – Art', h('select', { onchange: function (e) { st.ptAnim = e.target.value; } }, Object.keys(SF.PT_ANIMS).map(function (k) { return h('option', { value: k, selected: (st.ptAnim || 'slide') === k, text: SF.PT_ANIMS[k] }); })), 'Gilt für alle Folien und auch in der PowerPoint.'),
       field('Punkte nacheinander einblenden – Abstand', h('select', { onchange: function (e) { st.ptStagger = +e.target.value; } },
         [[0.6, '0,6 Sekunden'], [0.9, '0,9 Sekunden (Standard)'], [1.2, '1,2 Sekunden'], [1.6, '1,6 Sekunden'], [0, 'alle auf einmal']].map(function (o) { return h('option', { value: o[0], selected: (st.ptStagger == null ? 0.9 : +st.ptStagger) === o[0], text: o[1] }); })),
         'Punkte bauen sich beim Präsentieren einzeln auf – auch in der PowerPoint.'),

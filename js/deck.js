@@ -36,7 +36,42 @@ SF.THEMES = { blueprint: 'Blueprint', tiefblau: 'Tiefblau' };
     return out;
   };
 
+  /* Diagramm aus einem Screenshot, gezeichnet im Folien-Stil */
+  SF.chartItems = function (c) {
+    return ((c && c.items) || []).filter(function (x) { return x.on !== false && (String(x.label || '').trim() || SF.num(x.value) != null); });
+  };
+  SF.chartKwNum = function (label) { const m = /^\s*(?:kw|cw|wk)\s*0*(\d{1,2})\s*$/i.exec(String(label || '')); return m ? +m[1] : null; };
+  SF.chartHTML = function (c, W, H, i) {
+    const it = SF.chartItems(c), type = c.type || 'col', cur = SF._curKw;
+    const vals = it.map(function (x) { return SF.num(x.value) || 0; });
+    const max = Math.max.apply(null, vals.concat([0])) * 1.12 || 1, u = c.unit ? (c.unit === '%' ? '%' : ' ' + c.unit) : '';
+    const series = c.colors && c.colors.length > 1;
+    const fv = function (v) { return v === '' || v == null ? '' : E(String(v).replace('.', ',')) + (c.unit === '%' ? '%' : ''); };
+    let h = '<figure class="r xch t-' + type + '" style="--i:' + (i || 0) + ';width:' + W + 'px;height:' + H + 'px;--n:' + it.length + '">';
+    if (c.title) h += '<figcaption class="xt">' + E(c.title) + (c.unit && c.unit !== '%' ? '<small>' + E(c.unit) + '</small>' : '') + '</figcaption>';
+    const isCur = function (x) { return c.hl !== false && cur && SF.chartKwNum(x.label) === cur; };
+    const cls = function (x) { return (isCur(x) ? ' cur' : '') + (series && x.s ? ' xs' + x.s : ''); };
+    if (type === 'kpi') {
+      h += '<div class="xk">' + it.map(function (x, j) { return '<div class="xkt' + cls(x) + '" style="--j:' + j + '"><b>' + fv(x.value) + '</b><span>' + E(x.label) + '</span></div>'; }).join('') + '</div>';
+    } else if (type === 'bar') {
+      h += '<div class="xh">' + it.map(function (x, j) { return '<div class="xhr' + cls(x) + '" style="--j:' + j + '"><span class="xl">' + E(x.label) + '</span><span class="xtrack"><i style="width:' + (vals[j] / max * 100).toFixed(1) + '%"></i><b>' + fv(x.value) + '</b></span></div>'; }).join('') + '</div>';
+    } else if (type === 'line') {
+      const n = it.length, pts = it.map(function (x, j) { return [n > 1 ? j / (n - 1) * 100 : 50, 100 - vals[j] / max * 100]; });
+      h += '<div class="xp xline"><svg viewBox="0 0 100 100" preserveAspectRatio="none"><polyline points="' + pts.map(function (p) { return p[0].toFixed(2) + ',' + p[1].toFixed(2); }).join(' ') + '"/></svg>' +
+        it.map(function (x, j) { return '<div class="xd' + cls(x) + '" style="--j:' + j + ';left:' + pts[j][0] + '%;top:' + pts[j][1] + '%"><b>' + fv(x.value) + '</b></div><span class="xl xla' + cls(x) + '" style="left:' + pts[j][0] + '%">' + E(x.label) + '</span>'; }).join('') + '</div>';
+    } else {
+      h += '<div class="xp">' + it.map(function (x, j) { return '<div class="xb' + cls(x) + '" style="--j:' + j + ';--h:' + (vals[j] / max * 100).toFixed(1) + '%"><div class="xf"></div><b class="xv">' + fv(x.value) + '</b><span class="xl">' + E(x.label) + '</span></div>'; }).join('') + '</div>';
+    }
+    if (series && c.legend && c.legend.some(Boolean)) h += '<div class="xleg">' + c.colors.map(function (col, k) { return c.legend[k] ? '<span class="xs' + k + '"><i></i>' + E(c.legend[k]) + '</span>' : ''; }).join('') + '</div>';
+    return h + '</figure>';
+  };
+
   SF.shotHTML = function (img, maxW, maxH, i, baseDelay) {
+    if (img.asChart && img.chart && SF.chartItems(img.chart).length) {
+      const t = img.chart.type, ar = t === 'kpi' ? Math.min(maxW / maxH, 2.6) : img.w / img.h;
+      const cb = fitBox(ar * 1000, 1000, maxW, maxH);
+      return SF.chartHTML(img.chart, Math.max(cb.w, Math.min(maxW, 900)), cb.h, i);
+    }
     const b = fitBox(img.w, img.h, maxW, maxH);
     return '<figure class="r shot" style="--i:' + i + ';width:' + b.w + 'px;aspect-ratio:' + img.w + '/' + img.h + '">' +
       '<img src="' + img.src + '" alt="">' +
@@ -217,22 +252,33 @@ SF.THEMES = { blueprint: 'Blueprint', tiefblau: 'Tiefblau' };
   };
 
   /* Projektübersicht: Kunde | Projekt */
-  R.projects = function (sl) {
+  /* Projektübersicht – Logo oder Kürzel */
+  SF.projLogo = function (row) { return row.logo && /^(data:|https?:)/.test(row.logo) ? row.logo : null; };
+  SF.projGroups = function (sl) {
     const d = sl.sec.data;
-    const gs = d.groups.map(function (g) { return { g: g, rows: g.rows.filter(function (x) { return (x.kunde || x.projekt).trim(); }) }; }).filter(function (x) { return x.rows.length; });
-    const ex = SF.plain(d.extra.text).trim();
+    let gs = d.groups.map(function (g) { return { g: g, rows: g.rows.filter(function (x) { return (x.kunde || x.projekt).trim(); }) }; }).filter(function (x) { return x.rows.length; });
+    if (sl.only) gs = gs.filter(function (x) { return x.g.id === sl.only; });
+    const ex = sl.only && !sl.extra ? '' : SF.plain(d.extra.text).trim();
     const maxRows = Math.max.apply(null, gs.map(function (x) { return x.rows.length; }).concat([1]));
-    const avail = ex ? 470 : 700, rh = Math.max(48, Math.min(84, Math.floor((avail - 80) / maxRows)));
-    let h = head(sl) + '<div class="proj cols' + Math.max(1, gs.length) + '" style="--rh:' + rh + 'px">', k = 0;
-    gs.forEach(function (x, gi) {
-      h += '<div' + r(k++, 'pg') + '><div class="pg-h">' + SF.icon(x.g.icon || (gi ? 'next' : 'list'), 'pgi') + '<span>' + E(x.g.title) + '</span><em>' + x.rows.length + '</em></div><div class="pg-t">' +
-        '<div class="pg-th"><span>Kunde</span><span>Projekt</span></div>' +
+    const avail = (ex ? 520 : 760) - 120, one = gs.length <= 1;
+    const rh = Math.max(46, Math.min(one ? 104 : 92, Math.floor(avail / maxRows)));
+    return { d: d, gs: gs, ex: ex, rh: rh, one: one };
+  };
+  R.projects = function (sl) {
+    const L = SF.projGroups(sl), d = L.d;
+    let h = head(sl) + '<div class="proj cols' + Math.max(1, L.gs.length) + '" style="--rh:' + L.rh + 'px">', k = 0;
+    L.gs.forEach(function (x, gi) {
+      const notes = x.rows.some(function (r) { return (r.note || '').trim(); });
+      const gi2 = d.groups.indexOf(x.g);
+      h += '<div' + r(k++, 'pg' + (notes ? ' wn' : '')) + '><div class="pg-h">' + SF.icon(x.g.icon || (gi2 ? 'next' : 'list'), 'pgi') + '<span>' + E(x.g.title) + '</span><em>' + x.rows.length + '</em></div><div class="pg-t">' +
+        '<div class="pg-th"><span>Kunde</span><span>Projekt</span>' + (notes ? '<span>Notiz</span>' : '') + '</div>' +
         x.rows.map(function (row, j) {
-          return '<div class="pg-r" style="--j:' + j + '"><span class="pk"><i>' + E(initials(row.kunde)) + '</i>' + E(row.kunde) + '</span><span class="pp">' + E(row.projekt) + (row.note ? '<small>' + E(row.note) + '</small>' : '') + '</span></div>';
+          const lg = SF.projLogo(row);
+          return '<div class="pg-r" style="--j:' + j + '"><span class="pk">' + (lg ? '<b class="lg"><img src="' + E(lg) + '" alt=""></b>' : '<i>' + E(initials(row.kunde)) + '</i>') + '<span class="pkn">' + E(row.kunde) + '</span></span><span class="pp">' + E(row.projekt) + '</span>' + (notes ? '<span class="pn">' + E(row.note || '') + '</span>' : '') + '</div>';
         }).join('') + '</div></div>';
     });
     h += '</div>';
-    if (ex) h += '<div' + r(k + 1, 'pextra') + '><div class="pg-h">' + SF.icon(d.extra.icon || 'gear', 'pgi') + '<span>' + E(d.extra.title) + '</span></div><div class="pe-t">' + SF.sanitize(d.extra.text) + '</div></div>';
+    if (L.ex) h += '<div' + r(k + 1, 'pextra') + '><div class="pg-h">' + SF.icon(d.extra.icon || 'gear', 'pgi') + '<span>' + E(d.extra.title) + '</span></div><div class="pe-t">' + SF.sanitize(d.extra.text) + '</div></div>';
     return h;
   };
 
@@ -243,7 +289,7 @@ SF.THEMES = { blueprint: 'Blueprint', tiefblau: 'Tiefblau' };
     const cols = n <= 4 ? Math.max(n, 2) : n <= 6 ? 3 : n <= 9 ? 3 : 4, rows = Math.ceil(n / cols);
     const big = rows === 1;
     let h = head(sl, '', part.title || (sl.which === 'eigen' ? 'Personalstatus Eigen' : 'Personalstatus Extern'), sl.which === 'eigen' ? 'users' : 'factory') +
-      '<div class="staff' + (big ? ' big' : '') + (rows >= 3 ? ' dense' : '') + '" style="grid-template-columns:repeat(' + cols + ',1fr)">';
+      '<div class="staff' + (big ? ' big' : '') + (rows >= 3 ? ' dense' : '') + '" style="grid-template-columns:repeat(' + cols + ',1fr);--sn:' + (+part.sizeN || 1) + ';--sl:' + (+part.sizeL || 1) + '">';
     gs.forEach(function (g, j) {
       const c = SF.num(g.count);
       h += '<div' + r(j, 'sg' + (g.flag ? ' flag' : '')) + '><div class="sg-ico">' + SF.icon(g.icon || 'users') + '</div>' +
@@ -354,6 +400,7 @@ SF.THEMES = { blueprint: 'Blueprint', tiefblau: 'Tiefblau' };
   }
 
   SF.Deck = function (host, sf, settings, opts) {
+    SF._curKw = SF.isoWeek(sf.date);
     opts = opts || {};
     this.host = host; this.sf = sf; this.st = settings; this.opts = opts;
     this.slides = SF.buildSlides(sf, settings);
@@ -361,7 +408,7 @@ SF.THEMES = { blueprint: 'Blueprint', tiefblau: 'Tiefblau' };
     const stage = document.createElement('div');
     const fs = sf.fs || {}, stg = settings && settings.ptStagger != null ? +settings.ptStagger : 0.9;
     const stageVars = '--hs:' + (+fs.head || 1) + ';--phs:' + (+fs.ptHead || 1) + ';--gts:' + (+fs.text || 1) + ';--tis:' + (+fs.title || 1) + ';--ptst:' + Math.round(stg * 1000) + 'ms';
-    stage.className = 'stage th-' + (sf.theme || 'blueprint') + ' look-' + (sf.look || 'industrie') + (sf.xmas ? ' xmas' : '') + (opts.static ? ' static' : '') + (opts.edit ? ' edit' : '');
+    stage.className = 'stage th-' + (sf.theme || 'blueprint') + ' look-' + (sf.look || 'industrie') + (sf.xmas ? ' xmas' : '') + ' pa-' + ((settings && settings.ptAnim) || 'slide') + (opts.static ? ' static' : '') + (opts.edit ? ' edit' : '');
     stage.style.cssText += stageVars;
     if (+opts.auto > 0) stage.style.setProperty('--autodur', Math.max(0.6, +opts.auto - 0.4) + 's');
     stage.innerHTML = '<div class="bgfx"><div class="blob a"></div><div class="blob b"></div><div class="corner tl"></div><div class="corner tr"></div><div class="corner bl"></div><div class="corner br"></div><div class="sheet"></div></div>' +
@@ -408,7 +455,7 @@ SF.THEMES = { blueprint: 'Blueprint', tiefblau: 'Tiefblau' };
     if (!this.opts.static) next.querySelectorAll('[data-count]').forEach(countUp);
     clearTimeout(this._auto);
     const auto = +this.opts.auto || 0, self = this;
-    if (!this.opts.static && auto > 0 && !back && !instant && next.dataset.type === 'section' && n < this.els.length - 1) {
+    if (!this.opts.static && auto > 0 && !instant && next.dataset.type === 'section' && n < this.els.length - 1) {
       this._auto = setTimeout(function () { if (self.cur === n) self.go(n + 1); }, auto * 1000);
     }
     this.cur = n;

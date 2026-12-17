@@ -234,7 +234,8 @@ SF.copyShopfloor = function (src, withImages) {
 };
 SF.addDays = function (s, n) { const d = new Date(s + 'T12:00:00'); d.setDate(d.getDate() + n); return SF.ymd(d); };
 
-SF.LOOKS = { industrie: 'Industrie', glas: 'Glas', kontrast: 'Kontrast' };
+SF.LOOKS = { industrie: 'Industrie', glas: 'Glas', kontrast: 'Kontrast', neon: 'Neon', minimal: 'Minimal', kachel: 'Kachel' };
+SF.PT_ANIMS = { slide: 'Gleiten von links', up: 'Von unten', pop: 'Aufploppen (Zoom)', fade: 'Weich einblenden', wipe: 'Wischen', blur: 'Scharf stellen' };
 SF.AGENDA_STYLES = { kacheln: 'Kacheln', zeitstrahl: 'Zeitstrahl', liste: 'Liste' };
 
 SF.defaultSettings = function () {
@@ -358,7 +359,11 @@ SF.buildSlides = function (sf, settings) {
       });
       return;
     }
-    if (s.kind === 'projekte' && SF.projHas(d)) add({ type: 'projects' });
+    if (s.kind === 'projekte' && SF.projHas(d)) {
+      const gs = d.groups.filter(function (g) { return g.rows.some(function (r) { return (r.kunde || r.projekt).trim(); }); });
+      if (d.split && gs.length > 1) gs.forEach(function (g, i) { add({ type: 'projects', only: g.id, extra: i === gs.length - 1 }); });
+      else add({ type: 'projects' });
+    }
     if (s.kind === 'personal') {
       if (d.kpi && (SF.persHas(d.eigen) || SF.persHas(d.extern))) add({ type: 'kpi' });
       if (SF.persHas(d.eigen)) add({ type: 'staff', which: 'eigen' });
